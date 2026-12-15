@@ -13,8 +13,8 @@ export class UIContext {
     this.textRenderers = new TextRendererRegistry()
   }
 
-  update(): void {
-    this.scheduler.update()
+  update(deltaSeconds?: number): void {
+    this.scheduler.update(deltaSeconds)
   }
 }
 
