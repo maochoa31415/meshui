@@ -6,7 +6,7 @@ export declare class UIContext {
     readonly fonts: FontRegistry;
     readonly textRenderers: TextRendererRegistry;
     constructor();
-    update(): void;
+    update(deltaSeconds?: number): void;
 }
 export declare function createUIContext(): UIContext;
 export declare function getDefaultUIContext(): UIContext;

@@ -855,30 +855,35 @@ float getEdgeDist() {
  vec2 ndc = vec2( vUv.x * 2.0 - 1.0, vUv.y * 2.0 - 1.0 );
  vec2 planeSpaceCoord = vec2( u_size.x * 0.5 * ndc.x, u_size.y * 0.5 * ndc.y );
  vec2 corner = u_size * 0.5;
+ float maxRadius = min( corner.x, corner.y );
  vec2 offsetCorner = corner - abs( planeSpaceCoord );
  float innerRadDist = min( offsetCorner.x, offsetCorner.y ) * -1.0;
 
  if (vUv.x < 0.5 && vUv.y >= 0.5) {
-    float roundedDist = length( max( abs( planeSpaceCoord ) - u_size * 0.5 + u_borderRadiusTopLeft, 0.0 ) ) - u_borderRadiusTopLeft;
-    float s = step( innerRadDist * -1.0, u_borderRadiusTopLeft );
+    float r = min( u_borderRadiusTopLeft, maxRadius );
+    float roundedDist = length( max( abs( planeSpaceCoord ) - corner + r, 0.0 ) ) - r;
+    float s = step( innerRadDist * -1.0, r );
     return mix( innerRadDist, roundedDist, s );
  }
 
  if (vUv.x >= 0.5 && vUv.y >= 0.5) {
-    float roundedDist = length( max( abs( planeSpaceCoord ) - u_size * 0.5 + u_borderRadiusTopRight, 0.0 ) ) - u_borderRadiusTopRight;
-    float s = step( innerRadDist * -1.0, u_borderRadiusTopRight );
+    float r = min( u_borderRadiusTopRight, maxRadius );
+    float roundedDist = length( max( abs( planeSpaceCoord ) - corner + r, 0.0 ) ) - r;
+    float s = step( innerRadDist * -1.0, r );
     return mix( innerRadDist, roundedDist, s );
  }
 
  if (vUv.x >= 0.5 && vUv.y < 0.5) {
-    float roundedDist = length( max( abs( planeSpaceCoord ) - u_size * 0.5 + u_borderRadiusBottomRight, 0.0 ) ) - u_borderRadiusBottomRight;
-    float s = step( innerRadDist * -1.0, u_borderRadiusBottomRight );
+    float r = min( u_borderRadiusBottomRight, maxRadius );
+    float roundedDist = length( max( abs( planeSpaceCoord ) - corner + r, 0.0 ) ) - r;
+    float s = step( innerRadDist * -1.0, r );
     return mix( innerRadDist, roundedDist, s );
  }
 
  if (vUv.x < 0.5 && vUv.y < 0.5) {
-    float roundedDist = length( max( abs( planeSpaceCoord ) - u_size * 0.5 + u_borderRadiusBottomLeft, 0.0 ) ) - u_borderRadiusBottomLeft;
-    float s = step( innerRadDist * -1.0, u_borderRadiusBottomLeft );
+    float r = min( u_borderRadiusBottomLeft, maxRadius );
+    float roundedDist = length( max( abs( planeSpaceCoord ) - corner + r, 0.0 ) ) - r;
+    float s = step( innerRadDist * -1.0, r );
     return mix( innerRadDist, roundedDist, s );
  }
 }
@@ -1204,7 +1209,8 @@ class StateController {
     return {
       changed: true,
       attributes: savedState.attributes,
-      onSet: savedState.onSet
+      onSet: savedState.onSet,
+      transition: savedState.transition
     };
   }
   clear() {
@@ -1505,6 +1511,129 @@ class StyleStore {
     };
   }
 }
+const Easings = {
+  linear: (t) => t,
+  easeOutQuad: (t) => 1 - (1 - t) * (1 - t),
+  easeInOutQuad: (t) => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2,
+  easeOutCubic: (t) => 1 - Math.pow(1 - t, 3)
+};
+const NUMERIC_KEYS = /* @__PURE__ */ new Set([
+  "offset",
+  "backgroundOpacity",
+  "fontOpacity",
+  "borderOpacity",
+  "borderWidth"
+]);
+const COLOR_KEYS = /* @__PURE__ */ new Set([
+  "backgroundColor",
+  "fontColor",
+  "borderColor"
+]);
+class TransitionController {
+  constructor() {
+    __publicField(this, "numericTracks", /* @__PURE__ */ new Map());
+    __publicField(this, "colorTracks", /* @__PURE__ */ new Map());
+    __publicField(this, "stepOutput", {});
+  }
+  get hasActive() {
+    return this.numericTracks.size > 0 || this.colorTracks.size > 0;
+  }
+  start(params) {
+    const { styles, attributes, transition } = params;
+    const duration = transition.duration;
+    const easing = transition.easing ?? Easings.easeOutCubic;
+    const immediate = {};
+    let hasImmediate = false;
+    for (const [key, rawValue] of Object.entries(attributes)) {
+      if (rawValue === void 0) {
+        continue;
+      }
+      if (NUMERIC_KEYS.has(key) && typeof rawValue === "number") {
+        const numericKey = key;
+        const currentValue = styles.get(numericKey);
+        if (currentValue === rawValue) {
+          this.numericTracks.delete(numericKey);
+          continue;
+        }
+        this.numericTracks.set(numericKey, {
+          from: currentValue,
+          to: rawValue,
+          elapsed: 0,
+          duration,
+          easing
+        });
+        continue;
+      }
+      if (COLOR_KEYS.has(key) && rawValue instanceof Color) {
+        const colorKey = key;
+        const currentColor = styles.get(colorKey);
+        if (currentColor.equals(rawValue)) {
+          this.colorTracks.delete(colorKey);
+          continue;
+        }
+        const existing = this.colorTracks.get(colorKey);
+        if (existing) {
+          existing.from.copy(currentColor);
+          existing.to.copy(rawValue);
+          existing.current.copy(currentColor);
+          existing.elapsed = 0;
+          existing.duration = duration;
+          existing.easing = easing;
+        } else {
+          this.colorTracks.set(colorKey, {
+            from: currentColor.clone(),
+            to: rawValue.clone(),
+            current: currentColor.clone(),
+            elapsed: 0,
+            duration,
+            easing
+          });
+        }
+        continue;
+      }
+      immediate[key] = rawValue;
+      hasImmediate = true;
+    }
+    return hasImmediate ? immediate : null;
+  }
+  step(deltaSeconds) {
+    const dt = Math.max(0, deltaSeconds);
+    for (const key of Object.keys(this.stepOutput)) {
+      delete this.stepOutput[key];
+    }
+    let hasValues = false;
+    for (const [key, track] of this.numericTracks) {
+      track.elapsed += dt;
+      const progress = Math.min(1, track.elapsed / track.duration);
+      const eased = track.easing(progress);
+      this.stepOutput[key] = track.from + (track.to - track.from) * eased;
+      hasValues = true;
+      if (progress >= 1) {
+        this.numericTracks.delete(key);
+      }
+    }
+    for (const [key, track] of this.colorTracks) {
+      track.elapsed += dt;
+      const progress = Math.min(1, track.elapsed / track.duration);
+      const eased = track.easing(progress);
+      track.current.lerpColors(track.from, track.to, eased);
+      this.stepOutput[key] = track.current;
+      hasValues = true;
+      if (progress >= 1) {
+        this.colorTracks.delete(key);
+      }
+    }
+    return {
+      values: this.stepOutput,
+      hasValues,
+      hasActive: this.hasActive
+    };
+  }
+  cancel() {
+    this.numericTracks.clear();
+    this.colorTracks.clear();
+  }
+}
 function createFontAsset(params) {
   const { name, json, texture } = params;
   const charsByChar = /* @__PURE__ */ new Map();
@@ -1647,10 +1776,13 @@ class FontRegistry {
     }
   }
 }
+const MAX_AUTO_DELTA_SECONDS = 0.1;
 class UpdateScheduler {
   constructor() {
     __publicField(this, "components", /* @__PURE__ */ new Set());
     __publicField(this, "pendingFlags", /* @__PURE__ */ new Map());
+    __publicField(this, "activeTransitions", /* @__PURE__ */ new Set());
+    __publicField(this, "lastTickMs", null);
   }
   register(node) {
     this.components.add(node);
@@ -1658,6 +1790,13 @@ class UpdateScheduler {
   unregister(node) {
     this.components.delete(node);
     this.pendingFlags.delete(node.id);
+    this.activeTransitions.delete(node);
+  }
+  registerActiveTransition(node) {
+    this.activeTransitions.add(node);
+  }
+  unregisterActiveTransition(node) {
+    this.activeTransitions.delete(node);
   }
   requestUpdate(params) {
     const { node, flags } = params;
@@ -1673,7 +1812,8 @@ class UpdateScheduler {
       this.pendingFlags.set(candidate.id, existing | flags);
     });
   }
-  update() {
+  update(deltaSeconds) {
+    this.stepActiveTransitions(deltaSeconds);
     if (this.pendingFlags.size === 0) {
       return;
     }
@@ -1692,6 +1832,32 @@ class UpdateScheduler {
   }
   get registeredCount() {
     return this.components.size;
+  }
+  stepActiveTransitions(deltaSeconds) {
+    var _a;
+    if (this.activeTransitions.size === 0) {
+      this.lastTickMs = null;
+      return;
+    }
+    const dt = this.resolveDeltaSeconds(deltaSeconds);
+    for (const node of this.activeTransitions) {
+      const stillActive = ((_a = node.stepTransitions) == null ? void 0 : _a.call(node, dt)) ?? false;
+      if (!stillActive) {
+        this.activeTransitions.delete(node);
+      }
+    }
+    if (this.activeTransitions.size === 0) {
+      this.lastTickMs = null;
+    }
+  }
+  resolveDeltaSeconds(explicitDelta) {
+    if (typeof explicitDelta === "number") {
+      return Math.max(0, explicitDelta);
+    }
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const dt = this.lastTickMs !== null ? Math.min((now - this.lastTickMs) / 1e3, MAX_AUTO_DELTA_SECONDS) : 0;
+    this.lastTickMs = now;
+    return Math.max(0, dt);
   }
   traverseParsing(node) {
     const flags = this.pendingFlags.get(node.id) ?? DirtyFlag.None;
@@ -1977,8 +2143,8 @@ class UIContext {
     this.fonts = new FontRegistry();
     this.textRenderers = new TextRendererRegistry();
   }
-  update() {
-    this.scheduler.update();
+  update(deltaSeconds) {
+    this.scheduler.update(deltaSeconds);
   }
 }
 let defaultContext = null;
@@ -2049,6 +2215,7 @@ class UINode extends Object3D {
     __publicField(this, "context");
     __publicField(this, "styles");
     __publicField(this, "stateController");
+    __publicField(this, "transitions");
     __publicField(this, "clipping");
     __publicField(this, "autoLayout", true);
     __publicField(this, "parentUI", null);
@@ -2064,6 +2231,7 @@ class UINode extends Object3D {
     this.context = (options == null ? void 0 : options.context) ?? getDefaultUIContext();
     this.styles = new StyleStore();
     this.stateController = new StateController();
+    this.transitions = new TransitionController();
     this.clipping = new ClippingController();
     this.context.scheduler.register(this);
     this.addEventListener("added", this.onHierarchyChanged);
@@ -2235,6 +2403,9 @@ class UINode extends Object3D {
   setupState(definition) {
     this.stateController.setupState(definition);
   }
+  hasState(stateName) {
+    return this.stateController.hasState(stateName);
+  }
   setState(stateName) {
     const transition = this.stateController.transitionTo(stateName);
     if (!transition.changed) {
@@ -2243,9 +2414,34 @@ class UINode extends Object3D {
     if (transition.onSet) {
       transition.onSet();
     }
-    if (transition.attributes) {
-      this.set(transition.attributes);
+    if (!transition.attributes) {
+      return;
     }
+    if (transition.transition && transition.transition.duration > 0) {
+      const immediate = this.transitions.start({
+        styles: this.styles,
+        attributes: transition.attributes,
+        transition: transition.transition
+      });
+      if (immediate) {
+        this.set(immediate);
+      }
+      if (this.transitions.hasActive) {
+        this.context.scheduler.registerActiveTransition(this);
+      }
+      return;
+    }
+    this.transitions.cancel();
+    this.context.scheduler.unregisterActiveTransition(this);
+    this.set(transition.attributes);
+  }
+  stepTransitions(deltaSeconds) {
+    const result = this.transitions.step(deltaSeconds);
+    if (result.hasValues) {
+      this.set(result.values);
+      this.requestUpdate(DirtyFlag.Visual);
+    }
+    return result.hasActive;
   }
   requestUpdate(flags) {
     this.context.scheduler.requestUpdate({ node: this, flags });
@@ -2281,6 +2477,7 @@ class UINode extends Object3D {
     this.traverse((obj) => {
       var _a, _b;
       if (obj instanceof UINode) {
+        obj.transitions.cancel();
         obj.context.scheduler.unregister(obj);
         obj.context.fonts.unregister(obj.id);
         obj.stateController.clear();
@@ -7505,34 +7702,36 @@ class Keyboard extends UINode {
   }
 }
 export {
+  isSharedGeometry as $,
   AlignItems as A,
   Block as B,
   ContentDirection as C,
   DEFAULT_KEYBOARD_HEIGHT as D,
   EL_KEYMAP as E,
   FR_KEYMAP as F,
-  StateController as G,
-  StyleStore as H,
+  Frame as G,
+  MaterialController as H,
   InlineBlock as I,
   JustifyContent as J,
   KEY_OBJECT_TYPE as K,
-  TextType as L,
+  StateController as L,
   MSDFTextRenderer as M,
   NORD_KEYMAP as N,
-  UINode as O,
+  StyleStore as O,
   PROPERTY_REGISTRY as P,
-  UpdateScheduler as Q,
+  TextType as Q,
   RU_KEYMAP as R,
   SINGLE_CHARSET_COUNT as S,
   TextRendererRegistry as T,
   UIContext as U,
-  createFontAsset as V,
+  UINode as V,
   Whitespace as W,
-  disposeSharedFrameGeometry as X,
-  getSharedFrameGeometry as Y,
-  isSharedGeometry as Z,
-  resolveSpacing as _,
+  UpdateScheduler as X,
+  createFontAsset as Y,
+  disposeSharedFrameGeometry as Z,
+  getSharedFrameGeometry as _,
   DEFAULT_KEYBOARD_ICON_SCALE as a,
+  resolveSpacing as a0,
   DEFAULT_KEYBOARD_LANGUAGE as b,
   DEFAULT_KEYBOARD_MARGIN as c,
   DEFAULT_KEYBOARD_PADDING as d,
@@ -7548,15 +7747,15 @@ export {
   getDefaultKeymapRegistry as n,
   getDefaultUIContext as o,
   createUIContext as p,
-  DirtyFlag as q,
-  TextAlign as r,
-  Text as s,
-  BackgroundSize as t,
-  BestFit as u,
-  ClippingController as v,
-  FontKerning as w,
-  FontRegistry as x,
-  Frame as y,
-  MaterialController as z
+  TransitionController as q,
+  Easings as r,
+  DirtyFlag as s,
+  TextAlign as t,
+  Text as u,
+  BackgroundSize as v,
+  BestFit as w,
+  ClippingController as x,
+  FontKerning as y,
+  FontRegistry as z
 };
-//# sourceMappingURL=keyboard-BPidYqhX.js.map
+//# sourceMappingURL=keyboard-BxlA6MB4.js.map

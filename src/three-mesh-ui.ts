@@ -19,6 +19,7 @@ import {
 import { PROPERTY_REGISTRY } from './core/property-registry'
 import { StateController } from './core/state-controller'
 import { StyleStore } from './core/style-store'
+import { Easings, TransitionController } from './core/transition-controller'
 import type {
   BackgroundSizeValue,
   BestFitValue,
@@ -26,6 +27,7 @@ import type {
   BorderRadiusValue,
   ComponentStateDefinition,
   Disposable,
+  EasingFunction,
   FontAsset,
   FontCharMetrics,
   FontCommon,
@@ -41,6 +43,7 @@ import type {
   SpacingValue,
   StyleInput,
   StyleProperties,
+  TransitionConfig,
 } from './core/types'
 import {
   createUIContext,
@@ -48,6 +51,14 @@ import {
   UIContext,
 } from './core/ui-context'
 import { UpdateScheduler } from './core/update-scheduler'
+import {
+  InteractionManager,
+  type InteractionEvent,
+  type InteractionHit,
+  type InteractionManagerOptions,
+  type InteractionStateNames,
+  type InteractiveTargetCallbacks,
+} from './interaction'
 import { Keyboard } from './keyboard/keyboard'
 import {
   getDefaultKeymapRegistry,
@@ -93,8 +104,8 @@ import type {
   UpdateTextMeshParams,
 } from './rendering/text/text-renderer.interface'
 
-const update = (): void => {
-  getDefaultUIContext().update()
+const update = (deltaSeconds?: number): void => {
+  getDefaultUIContext().update(deltaSeconds)
 }
 
 export interface FontLibraryFacade {
@@ -144,6 +155,9 @@ const ThreeMeshUI = {
   AlignItems,
   ContentDirection,
   DirtyFlag,
+  Easings,
+  InteractionManager,
+  TransitionController,
   UIContext,
   createUIContext,
   getDefaultUIContext,
@@ -164,6 +178,7 @@ export {
   createUIContext,
   DirtyFlag,
   disposeSharedFrameGeometry,
+  Easings,
   FontKerning,
   FontLibrary,
   FontRegistry,
@@ -172,6 +187,7 @@ export {
   getDefaultUIContext,
   getSharedFrameGeometry,
   InlineBlock,
+  InteractionManager,
   isSharedGeometry,
   JustifyContent,
   Keyboard,
@@ -186,6 +202,7 @@ export {
   TextAlign,
   TextRendererRegistry,
   TextType,
+  TransitionController,
   UIContext,
   UINode,
   update,
@@ -205,6 +222,7 @@ export type {
   ComponentStateDefinition,
   ContentDirectionValue,
   Disposable,
+  EasingFunction,
   FontAsset,
   FontCharMetrics,
   FontCommon,
@@ -217,6 +235,11 @@ export type {
   FontSubscriber,
   GlyphDimensions,
   InlineBlockOptions,
+  InteractionEvent,
+  InteractionHit,
+  InteractionManagerOptions,
+  InteractionStateNames,
+  InteractiveTargetCallbacks,
   JustifyContentValue,
   KerningLookupParams,
   KeyboardKeyBlock,
@@ -235,6 +258,7 @@ export type {
   TextAlignValue,
   TextOptions,
   TextRenderer,
+  TransitionConfig,
   UINodeOptions,
   UpdateTextMeshParams,
   WhitespaceValue,

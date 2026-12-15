@@ -11,53 +11,14 @@ import FontJSON from './assets/Roboto-msdf.json'
 import FontImage from './assets/Roboto-msdf.png'
 
 let scene, camera, renderer, controls, vrControl
-let meshContainer, meshes, currentMesh
-const objsToTest = []
+let meshContainer, meshes, currentMesh, interaction
+let vrSelectState = false
+const controllerRay = new THREE.Ray()
 
 window.addEventListener('load', init)
 window.addEventListener('resize', onWindowResize)
 
-// compute mouse position in normalized device coordinates
-// (-1 to +1) for both directions.
-// Used to raycasting against the interactive elements
-
-const raycaster = new THREE.Raycaster()
-
-const mouse = new THREE.Vector2()
-
-mouse.x = mouse.y = null
-
-let selectState = false
-
-window.addEventListener('pointermove', (event) => {
-  mouse.x = (event.clientX / window.innerWidth) * 2 - 1
-  mouse.y = -(event.clientY / window.innerHeight) * 2 + 1
-})
-
-window.addEventListener('pointerdown', () => {
-  selectState = true
-})
-
-window.addEventListener('pointerup', () => {
-  selectState = false
-})
-
-window.addEventListener('touchstart', (event) => {
-  selectState = true
-  mouse.x = (event.touches[0].clientX / window.innerWidth) * 2 - 1
-  mouse.y = -(event.touches[0].clientY / window.innerHeight) * 2 + 1
-})
-
-window.addEventListener('touchend', () => {
-  selectState = false
-  mouse.x = null
-  mouse.y = null
-})
-
-//
-
 function init() {
-
   ////////////////////////
   //  Basic Three Setup
   ////////////////////////
@@ -65,7 +26,9 @@ function init() {
   scene = new THREE.Scene()
   scene.background = new THREE.Color(0x505050)
 
-  camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000)
+  const aspect = window.innerWidth / window.innerHeight
+
+  camera = new THREE.PerspectiveCamera(75, aspect, 0.1, 1000)
 
   renderer = new THREE.WebGLRenderer({ antialias: true })
   renderer.setPixelRatio(window.devicePixelRatio)
@@ -96,7 +59,16 @@ function init() {
   )
 
   scene.add(room)
-  objsToTest.push(roomMesh)
+
+  /////////////////
+  // Interaction
+  /////////////////
+
+  interaction = new ThreeMeshUI.InteractionManager({
+    camera,
+    domElement: renderer.domElement,
+    occluders: [roomMesh]
+  })
 
   //////////
   // Light
@@ -121,14 +93,10 @@ function init() {
   scene.add(vrControl.controllerGrips[0], vrControl.controllers[0])
 
   vrControl.controllers[0].addEventListener('selectstart', () => {
-
-    selectState = true
-
+    vrSelectState = true
   })
   vrControl.controllers[0].addEventListener('selectend', () => {
-
-    selectState = false
-
+    vrSelectState = false
   })
 
   ////////////////////
@@ -138,8 +106,6 @@ function init() {
   meshContainer = new THREE.Group()
   meshContainer.position.set(0, 1, -1.9)
   scene.add(meshContainer)
-
-  //
 
   const sphere = new THREE.Mesh(
     new THREE.IcosahedronGeometry(0.3, 1),
@@ -156,8 +122,6 @@ function init() {
     new THREE.MeshStandardMaterial({ color: 0xe33d4e, flatShading: true })
   )
 
-  //
-
   sphere.visible = box.visible = cone.visible = false
 
   meshContainer.add(sphere, box, cone)
@@ -173,41 +137,30 @@ function init() {
 
   makePanel()
 
-  //
-
   renderer.setAnimationLoop(loop)
-
 }
 
-// Shows the primitive mesh with the passed ID and hide the others
+// Shows the primitive mesh with the passed ID and hides the others
 
 function showMesh(id) {
-
   meshes.forEach((mesh, i) => {
-
-    mesh.visible = i === id ? true : false
-
+    mesh.visible = i === id
   })
-
 }
 
 ///////////////////
-// UI contruction
+// UI construction
 ///////////////////
 
 function makePanel() {
-
-  // Container block, in which we put the two buttons.
-  // We don't define width and height, it will be set automatically from the children's dimensions
-  // Note that we set contentDirection: "row-reverse", in order to orient the buttons horizontally
-
   const container = new ThreeMeshUI.Block({
     justifyContent: 'center',
     contentDirection: 'row-reverse',
     fontFamily: FontJSON,
     fontTexture: FontImage,
     fontSize: 0.07,
-    padding: 0.02,
+    padding: 0.04,
+    gap: 0.04,
     borderRadius: 0.11
   })
 
@@ -217,29 +170,33 @@ function makePanel() {
 
   // BUTTONS
 
-  // We start by creating objects containing options that we will use with the two buttons,
-  // in order to write less code.
-
   const buttonOptions = {
     width: 0.4,
     height: 0.15,
     justifyContent: 'center',
-    offset: 0.05,
-    margin: 0.02,
+    offset: 0.035,
     borderRadius: 0.075
   }
 
-  // Options for component.setupState().
-  // It must contain a 'state' parameter, which you will refer to with component.setState( 'name-of-the-state' ).
+  const hoverTransition = {
+    duration: 0.15,
+    easing: ThreeMeshUI.Easings.easeOutCubic
+  }
+
+  const pressTransition = {
+    duration: 0.08,
+    easing: ThreeMeshUI.Easings.easeOutQuad
+  }
 
   const hoveredStateAttributes = {
     state: 'hovered',
     attributes: {
-      offset: 0.035,
+      offset: 0.045,
       backgroundColor: new THREE.Color(0x999999),
       backgroundOpacity: 1,
       fontColor: new THREE.Color(0xffffff)
     },
+    transition: hoverTransition
   }
 
   const idleStateAttributes = {
@@ -250,87 +207,62 @@ function makePanel() {
       backgroundOpacity: 0.3,
       fontColor: new THREE.Color(0xffffff)
     },
+    transition: hoverTransition
   }
 
-  // Buttons creation, with the options objects passed in parameters.
+  const selectedStateAttributes = {
+    state: 'selected',
+    attributes: {
+      offset: 0.015,
+      backgroundColor: new THREE.Color(0x777777),
+      backgroundOpacity: 1,
+      fontColor: new THREE.Color(0x222222)
+    },
+    transition: pressTransition
+  }
 
   const buttonNext = new ThreeMeshUI.Block(buttonOptions)
   const buttonPrevious = new ThreeMeshUI.Block(buttonOptions)
 
-  // Add text to buttons
+  buttonNext.add(new ThreeMeshUI.Text({ content: 'next' }))
+  buttonPrevious.add(new ThreeMeshUI.Text({ content: 'previous' }))
 
-  buttonNext.add(
-    new ThreeMeshUI.Text({ content: 'next' })
-  )
-
-  buttonPrevious.add(
-    new ThreeMeshUI.Text({ content: 'previous' })
-  )
-
-  // Create states for the buttons.
-  // In the loop, we will call component.setState( 'state-name' ) when mouse hover or click
-
-  const selectedAttributes = {
-    offset: 0.02,
-    backgroundColor: new THREE.Color(0x777777),
-    fontColor: new THREE.Color(0x222222)
-  }
-
-  buttonNext.setupState({
-    state: 'selected',
-    attributes: selectedAttributes,
-    onSet: () => {
-
-      currentMesh = (currentMesh + 1) % 3
-      showMesh(currentMesh)
-
-    }
-  })
+  buttonNext.setupState(selectedStateAttributes)
   buttonNext.setupState(hoveredStateAttributes)
   buttonNext.setupState(idleStateAttributes)
+  buttonNext.setState('idle')
 
-  //
-
-  buttonPrevious.setupState({
-    state: 'selected',
-    attributes: selectedAttributes,
-    onSet: () => {
-
-      currentMesh -= 1
-
-      if (currentMesh < 0) {currentMesh = 2}
-
-      showMesh(currentMesh)
-
-    }
-  })
+  buttonPrevious.setupState(selectedStateAttributes)
   buttonPrevious.setupState(hoveredStateAttributes)
   buttonPrevious.setupState(idleStateAttributes)
-
-  //
+  buttonPrevious.setState('idle')
 
   container.add(buttonNext, buttonPrevious)
-  objsToTest.push(buttonNext, buttonPrevious)
 
+  interaction.add(buttonNext, {
+    onClick: () => {
+      currentMesh = (currentMesh + 1) % 3
+      showMesh(currentMesh)
+    }
+  })
+
+  interaction.add(buttonPrevious, {
+    onClick: () => {
+      currentMesh = (currentMesh + 2) % 3
+      showMesh(currentMesh)
+    }
+  })
 }
 
 // Handle resizing the viewport
 
 function onWindowResize() {
-
   camera.aspect = window.innerWidth / window.innerHeight
   camera.updateProjectionMatrix()
   renderer.setSize(window.innerWidth, window.innerHeight)
-
 }
 
-//
-
 function loop() {
-
-  // Don't forget, ThreeMeshUI must be updated manually.
-  // This has been introduced in version 3.0.0 in order
-  // to improve performance
   ThreeMeshUI.update()
 
   controls.update()
@@ -340,89 +272,15 @@ function loop() {
 
   renderer.render(scene, camera)
 
-  updateButtons()
-
-}
-
-// Called in the loop, get intersection with either the mouse or the VR controllers,
-// then update the buttons states according to result
-
-function updateButtons() {
-
-  // Find closest intersecting object
-
-  let intersect
-
   if (renderer.xr.isPresenting) {
+    vrControl.setFromController(0, controllerRay)
 
-    vrControl.setFromController(0, raycaster.ray)
+    const hit = interaction.updateFromRay(controllerRay, vrSelectState)
 
-    intersect = raycast()
-
-    // Position the little white dot at the end of the controller pointing ray
-    if (intersect) {vrControl.setPointerAt(0, intersect.point)}
-
-  } else if (mouse.x !== null && mouse.y !== null) {
-
-    raycaster.setFromCamera(mouse, camera)
-
-    intersect = raycast()
-
+    if (hit) {
+      vrControl.setPointerAt(0, hit.point)
+    }
+  } else {
+    interaction.update()
   }
-
-  // Update targeted button state (if any)
-
-  if (intersect && intersect.object.isUI) {
-
-    if (selectState) {
-
-      // Component.setState internally call component.set with the options you defined in component.setupState
-      intersect.object.setState('selected')
-
-    } else {
-
-      // Component.setState internally call component.set with the options you defined in component.setupState
-      intersect.object.setState('hovered')
-
-    }
-
-  }
-
-  // Update non-targeted buttons state
-
-  objsToTest.forEach((obj) => {
-
-    if ((!intersect || obj !== intersect.object) && obj.isUI) {
-
-      // Component.setState internally call component.set with the options you defined in component.setupState
-      obj.setState('idle')
-
-    }
-
-  })
-
-}
-
-//
-
-function raycast() {
-
-  return objsToTest.reduce((closestIntersection, obj) => {
-
-    const intersection = raycaster.intersectObject(obj, true)
-
-    if (!intersection[0]) {return closestIntersection}
-
-    if (!closestIntersection || intersection[0].distance < closestIntersection.distance) {
-
-      intersection[0].object = obj
-
-      return intersection[0]
-
-    }
-
-    return closestIntersection
-
-  }, null)
-
 }

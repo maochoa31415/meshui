@@ -106,10 +106,16 @@ export type StyleInput = Partial<StyleProperties> & {
     alignContent?: AlignItemsValue | TextAlignValue;
     [key: string]: unknown;
 };
+export type EasingFunction = (t: number) => number;
+export interface TransitionConfig {
+    readonly duration: number;
+    readonly easing?: EasingFunction;
+}
 export interface ComponentStateDefinition {
     readonly state: string;
     readonly attributes?: StyleInput;
     readonly onSet?: () => void;
+    readonly transition?: TransitionConfig;
 }
 export interface UpdatableNode {
     readonly id: number;
@@ -121,6 +127,7 @@ export interface UpdatableNode {
     updateInner(): void;
     onAfterUpdate(): void;
     traverse(callback: (child: unknown) => void): void;
+    stepTransitions?(deltaSeconds: number): boolean;
 }
 export interface FontSubscriber {
     readonly id: number;

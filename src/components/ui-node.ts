@@ -2,6 +2,7 @@ import { Object3D, type Plane, type Texture } from 'three'
 import { BestFit, DirtyFlag } from '../core/constants'
 import { StateController } from '../core/state-controller'
 import { StyleStore } from '../core/style-store'
+import { TransitionController } from '../core/transition-controller'
 import type {
   ComponentStateDefinition,
   Disposable,
@@ -39,6 +40,7 @@ export abstract class UINode
   readonly context: UIContext
   readonly styles: StyleStore
   readonly stateController: StateController
+  readonly transitions: TransitionController
   readonly clipping: ClippingController
 
   autoLayout = true
@@ -60,6 +62,7 @@ export abstract class UINode
     this.context = options?.context ?? getDefaultUIContext()
     this.styles = new StyleStore()
     this.stateController = new StateController()
+    this.transitions = new TransitionController()
     this.clipping = new ClippingController()
     this.context.scheduler.register(this)
 
@@ -285,6 +288,10 @@ export abstract class UINode
     this.stateController.setupState(definition)
   }
 
+  hasState(stateName: string): boolean {
+    return this.stateController.hasState(stateName)
+  }
+
   setState(stateName: string): void {
     const transition = this.stateController.transitionTo(stateName)
 
@@ -296,9 +303,42 @@ export abstract class UINode
       transition.onSet()
     }
 
-    if (transition.attributes) {
-      this.set(transition.attributes)
+    if (!transition.attributes) {
+      return
     }
+
+    if (transition.transition && transition.transition.duration > 0) {
+      const immediate = this.transitions.start({
+        styles: this.styles,
+        attributes: transition.attributes,
+        transition: transition.transition,
+      })
+
+      if (immediate) {
+        this.set(immediate)
+      }
+
+      if (this.transitions.hasActive) {
+        this.context.scheduler.registerActiveTransition(this)
+      }
+
+      return
+    }
+
+    this.transitions.cancel()
+    this.context.scheduler.unregisterActiveTransition(this)
+    this.set(transition.attributes)
+  }
+
+  stepTransitions(deltaSeconds: number): boolean {
+    const result = this.transitions.step(deltaSeconds)
+
+    if (result.hasValues) {
+      this.set(result.values)
+      this.requestUpdate(DirtyFlag.Visual)
+    }
+
+    return result.hasActive
   }
 
   requestUpdate(flags: number): void {
@@ -354,6 +394,7 @@ export abstract class UINode
   dispose(): void {
     this.traverse((obj) => {
       if (obj instanceof UINode) {
+        obj.transitions.cancel()
         obj.context.scheduler.unregister(obj)
         obj.context.fonts.unregister(obj.id)
         obj.stateController.clear()

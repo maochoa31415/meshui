@@ -6,9 +6,13 @@ export interface RequestUpdateParams {
   readonly flags: number
 }
 
+const MAX_AUTO_DELTA_SECONDS = 0.1
+
 export class UpdateScheduler {
   private readonly components = new Set<UpdatableNode>()
   private readonly pendingFlags = new Map<number, number>()
+  private readonly activeTransitions = new Set<UpdatableNode>()
+  private lastTickMs: number | null = null
 
   register(node: UpdatableNode): void {
     this.components.add(node)
@@ -17,6 +21,15 @@ export class UpdateScheduler {
   unregister(node: UpdatableNode): void {
     this.components.delete(node)
     this.pendingFlags.delete(node.id)
+    this.activeTransitions.delete(node)
+  }
+
+  registerActiveTransition(node: UpdatableNode): void {
+    this.activeTransitions.add(node)
+  }
+
+  unregisterActiveTransition(node: UpdatableNode): void {
+    this.activeTransitions.delete(node)
   }
 
   requestUpdate(params: RequestUpdateParams): void {
@@ -39,7 +52,9 @@ export class UpdateScheduler {
     })
   }
 
-  update(): void {
+  update(deltaSeconds?: number): void {
+    this.stepActiveTransitions(deltaSeconds)
+
     if (this.pendingFlags.size === 0) {
       return
     }
@@ -63,6 +78,45 @@ export class UpdateScheduler {
 
   get registeredCount(): number {
     return this.components.size
+  }
+
+  private stepActiveTransitions(deltaSeconds?: number): void {
+    if (this.activeTransitions.size === 0) {
+      this.lastTickMs = null
+
+      return
+    }
+
+    const dt = this.resolveDeltaSeconds(deltaSeconds)
+
+    for (const node of this.activeTransitions) {
+      const stillActive = node.stepTransitions?.(dt) ?? false
+
+      if (!stillActive) {
+        this.activeTransitions.delete(node)
+      }
+    }
+
+    if (this.activeTransitions.size === 0) {
+      this.lastTickMs = null
+    }
+  }
+
+  private resolveDeltaSeconds(explicitDelta?: number): number {
+    if (typeof explicitDelta === 'number') {
+      return Math.max(0, explicitDelta)
+    }
+
+    const now =
+      typeof performance !== 'undefined' ? performance.now() : Date.now()
+    const dt =
+      this.lastTickMs !== null
+        ? Math.min((now - this.lastTickMs) / 1000, MAX_AUTO_DELTA_SECONDS)
+        : 0
+
+    this.lastTickMs = now
+
+    return Math.max(0, dt)
   }
 
   private traverseParsing(node: UpdatableNode): void {

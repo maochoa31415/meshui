@@ -1,8 +1,9 @@
-import type { ComponentStateDefinition, StyleInput } from './types';
+import type { ComponentStateDefinition, StyleInput, TransitionConfig } from './types';
 export interface StateTransitionResult {
     readonly changed: boolean;
     readonly attributes?: StyleInput;
     readonly onSet?: () => void;
+    readonly transition?: TransitionConfig;
 }
 export declare class StateController {
     private readonly statesMap;

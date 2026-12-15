@@ -1,6 +1,7 @@
 import { Object3D, type Plane, type Texture } from 'three';
 import { StateController } from '../core/state-controller';
 import { StyleStore } from '../core/style-store';
+import { TransitionController } from '../core/transition-controller';
 import type { ComponentStateDefinition, Disposable, FontAsset, FontSubscriber, ResolvedSpacing, SpacingValue, StyleInput, StyleProperties, UpdatableNode } from '../core/types';
 import { type UIContext } from '../core/ui-context';
 import { ClippingController, type ClippingHostNode } from '../rendering/clipping-controller';
@@ -17,6 +18,7 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     readonly context: UIContext;
     readonly styles: StyleStore;
     readonly stateController: StateController;
+    readonly transitions: TransitionController;
     readonly clipping: ClippingController;
     autoLayout: boolean;
     parentUI: UINode | null;
@@ -67,7 +69,9 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     onFontTextureLoaded(texture: Texture): void;
     set(options?: StyleInput): void;
     setupState(definition: ComponentStateDefinition): void;
+    hasState(stateName: string): boolean;
     setState(stateName: string): void;
+    stepTransitions(deltaSeconds: number): boolean;
     requestUpdate(flags: number): void;
     update(updateParsing?: boolean, updateLayout?: boolean, updateInner?: boolean): void;
     add(...objects: Object3D[]): this;

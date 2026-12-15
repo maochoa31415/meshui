@@ -37,30 +37,35 @@ float getEdgeDist() {
  vec2 ndc = vec2( vUv.x * 2.0 - 1.0, vUv.y * 2.0 - 1.0 );
  vec2 planeSpaceCoord = vec2( u_size.x * 0.5 * ndc.x, u_size.y * 0.5 * ndc.y );
  vec2 corner = u_size * 0.5;
+ float maxRadius = min( corner.x, corner.y );
  vec2 offsetCorner = corner - abs( planeSpaceCoord );
  float innerRadDist = min( offsetCorner.x, offsetCorner.y ) * -1.0;
 
  if (vUv.x < 0.5 && vUv.y >= 0.5) {
-    float roundedDist = length( max( abs( planeSpaceCoord ) - u_size * 0.5 + u_borderRadiusTopLeft, 0.0 ) ) - u_borderRadiusTopLeft;
-    float s = step( innerRadDist * -1.0, u_borderRadiusTopLeft );
+    float r = min( u_borderRadiusTopLeft, maxRadius );
+    float roundedDist = length( max( abs( planeSpaceCoord ) - corner + r, 0.0 ) ) - r;
+    float s = step( innerRadDist * -1.0, r );
     return mix( innerRadDist, roundedDist, s );
  }
 
  if (vUv.x >= 0.5 && vUv.y >= 0.5) {
-    float roundedDist = length( max( abs( planeSpaceCoord ) - u_size * 0.5 + u_borderRadiusTopRight, 0.0 ) ) - u_borderRadiusTopRight;
-    float s = step( innerRadDist * -1.0, u_borderRadiusTopRight );
+    float r = min( u_borderRadiusTopRight, maxRadius );
+    float roundedDist = length( max( abs( planeSpaceCoord ) - corner + r, 0.0 ) ) - r;
+    float s = step( innerRadDist * -1.0, r );
     return mix( innerRadDist, roundedDist, s );
  }
 
  if (vUv.x >= 0.5 && vUv.y < 0.5) {
-    float roundedDist = length( max( abs( planeSpaceCoord ) - u_size * 0.5 + u_borderRadiusBottomRight, 0.0 ) ) - u_borderRadiusBottomRight;
-    float s = step( innerRadDist * -1.0, u_borderRadiusBottomRight );
+    float r = min( u_borderRadiusBottomRight, maxRadius );
+    float roundedDist = length( max( abs( planeSpaceCoord ) - corner + r, 0.0 ) ) - r;
+    float s = step( innerRadDist * -1.0, r );
     return mix( innerRadDist, roundedDist, s );
  }
 
  if (vUv.x < 0.5 && vUv.y < 0.5) {
-    float roundedDist = length( max( abs( planeSpaceCoord ) - u_size * 0.5 + u_borderRadiusBottomLeft, 0.0 ) ) - u_borderRadiusBottomLeft;
-    float s = step( innerRadDist * -1.0, u_borderRadiusBottomLeft );
+    float r = min( u_borderRadiusBottomLeft, maxRadius );
+    float roundedDist = length( max( abs( planeSpaceCoord ) - corner + r, 0.0 ) ) - r;
+    float s = step( innerRadDist * -1.0, r );
     return mix( innerRadDist, roundedDist, s );
  }
 }
