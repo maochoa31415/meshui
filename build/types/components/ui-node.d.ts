@@ -1,8 +1,8 @@
-import { Object3D, type Plane, type Texture } from 'three';
+import { Object3D, type Plane, type Side, type Texture } from 'three';
 import { StateController } from '../core/state-controller';
 import { StyleStore } from '../core/style-store';
 import { TransitionController } from '../core/transition-controller';
-import type { ComponentStateDefinition, Disposable, FontAsset, FontSubscriber, ResolvedSpacing, SpacingValue, StyleInput, StyleProperties, UpdatableNode } from '../core/types';
+import type { BackgroundGradient, ComponentStateDefinition, Disposable, FontAsset, FontSubscriber, ResolvedSpacing, SpacingValue, StyleInput, StyleProperties, UpdatableNode } from '../core/types';
 import { type UIContext } from '../core/ui-context';
 import { ClippingController, type ClippingHostNode } from '../rendering/clipping-controller';
 export interface UINodeOptions extends StyleInput {
@@ -59,6 +59,8 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     getContentDirection(): StyleProperties['contentDirection'];
     getBestFit(): StyleProperties['bestFit'];
     getOffset(): number;
+    getSide(): Side;
+    getBackgroundGradient(): BackgroundGradient | null;
     getFontAsset(): FontAsset | null;
     getFontTexture(): Texture | null;
     getHighestParent(): UINode;

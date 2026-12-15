@@ -28,6 +28,10 @@ uniform vec2 u_size;
 uniform vec2 u_tSize;
 uniform int u_backgroundMapping;
 uniform bool u_decodeTextureSRGB;
+uniform bool u_useGradient;
+uniform vec3 u_gradientColorA;
+uniform vec3 u_gradientColorB;
+uniform float u_gradientAngle;
 
 varying vec2 vUv;
 
@@ -113,7 +117,15 @@ void main() {
  vec3 texRgb = u_decodeTextureSRGB
   ? decodeSRGB( textureSample.rgb )
   : textureSample.rgb;
- vec3 blendedColor = texRgb * u_color;
+ vec3 baseColor = u_color;
+
+ if ( u_useGradient ) {
+    vec2 dir = vec2( sin( u_gradientAngle ), cos( u_gradientAngle ) );
+    float t = clamp( dot( vUv - 0.5, dir ) + 0.5, 0.0, 1.0 );
+    baseColor = mix( u_gradientColorA, u_gradientColorB, t );
+ }
+
+ vec3 blendedColor = texRgb * baseColor;
 
  float alpha = smoothstep( change, 0.0, edgeDist );
  float blendedOpacity = u_opacity * textureSample.a * alpha;

@@ -68,6 +68,11 @@ function makeTextPanel() {
     fontSize: 0.055,
     justifyContent: 'center',
     textAlign: 'center',
+    side: THREE.DoubleSide,
+    backgroundGradient: {
+      colors: [new THREE.Color(0x1b2845), new THREE.Color(0x274060)],
+      angle: 135
+    },
     fontFamily: FontJSON,
     fontTexture: FontImage
   })
@@ -78,11 +83,11 @@ function makeTextPanel() {
 
   //
 
-  panel.add(
-    new ThreeMeshUI.Text({
-      content: 'Block.borderRadius\n\nBlock.borderWidth\n\nBlock.borderColor\n\nBlock.borderOpacity',
-    })
-  )
+  const content =
+    'Block.borderRadius\n\nBlock.borderWidth\n\n'
+    + 'Block.borderColor\n\nBlock.backgroundGradient\n\nBlock.side (DoubleSide)'
+
+  panel.add(new ThreeMeshUI.Text({ content }))
 
 }
 
@@ -100,10 +105,12 @@ function onWindowResize() {
 
 function loop() {
 
+  const wave = Math.sin(Date.now() / 500)
+
   panel.set({
-    borderRadius: [0, 0.2 + 0.2 * Math.sin(Date.now() / 500), 0, 0],
-    borderWidth: 0.05 - 0.06 * Math.sin(Date.now() / 500),
-    borderColor: new THREE.Color(0.5 + 0.5 * Math.sin(Date.now() / 500), 0.5, 1),
+    borderRadius: [0, 0.2 + 0.2 * wave, 0, 0],
+    borderWidth: 0.05 - 0.06 * wave,
+    borderColor: new THREE.Color(0.5 + 0.5 * wave, 0.5, 1),
     borderOpacity: 1
   })
 

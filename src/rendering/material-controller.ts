@@ -12,6 +12,7 @@ import {
   DEFAULT_BACKGROUND_OPAQUE_OPACITY,
   DEFAULT_BACKGROUND_WHITE_HEX,
   DEFAULT_FONT_PX_RANGE,
+  DEFAULT_GRADIENT_ANGLE,
 } from '../core/constants'
 import type { StyleStore } from '../core/style-store'
 import type { Disposable, FontAsset } from '../core/types'
@@ -75,6 +76,10 @@ export class MaterialController implements Disposable {
       u_size: { value: new Vector2(1, 1) },
       u_tSize: { value: new Vector2(1, 1) },
       u_decodeTextureSRGB: { value: false },
+      u_useGradient: { value: false },
+      u_gradientColorA: { value: new Color() },
+      u_gradientColorB: { value: new Color() },
+      u_gradientAngle: { value: Math.PI },
     }
   }
 
@@ -83,6 +88,7 @@ export class MaterialController implements Disposable {
       this.backgroundMaterial = new ShaderMaterial({
         uniforms: this.backgroundUniforms,
         transparent: true,
+        side: this.styles.get('side'),
         clipping: true,
         vertexShader: BACKGROUND_VERTEX_SHADER,
         fragmentShader: BACKGROUND_FRAGMENT_SHADER,
@@ -97,6 +103,7 @@ export class MaterialController implements Disposable {
       this.textMaterial = new ShaderMaterial({
         uniforms: this.textUniforms,
         transparent: true,
+        side: this.styles.get('side'),
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -2,
@@ -172,6 +179,28 @@ export class MaterialController implements Disposable {
     this.backgroundUniforms.u_borderOpacity.value =
       this.styles.get('borderOpacity')
 
+    const gradient = this.styles.get('backgroundGradient')
+
+    if (gradient) {
+      const angleDeg = gradient.angle ?? DEFAULT_GRADIENT_ANGLE
+
+      this.backgroundUniforms.u_useGradient.value = true
+      ;(this.backgroundUniforms.u_gradientColorA.value as Color).copy(
+        gradient.colors[0],
+      )
+      ;(this.backgroundUniforms.u_gradientColorB.value as Color).copy(
+        gradient.colors[1],
+      )
+      this.backgroundUniforms.u_gradientAngle.value =
+        (angleDeg * Math.PI) / 180
+    } else {
+      this.backgroundUniforms.u_useGradient.value = false
+    }
+
+    if (this.backgroundMaterial) {
+      this.backgroundMaterial.side = this.styles.get('side')
+    }
+
     const borderRadius = this.styles.get('borderRadius')
 
     if (Array.isArray(borderRadius)) {
@@ -200,6 +229,10 @@ export class MaterialController implements Disposable {
     this.textUniforms.u_opacity.value = this.styles.get('fontOpacity')
     this.textUniforms.u_pxRange.value = pxRange
     this.textUniforms.u_useRGSS.value = this.styles.get('fontSupersampling')
+
+    if (this.textMaterial) {
+      this.textMaterial.side = this.styles.get('side')
+    }
   }
 
   setClippingPlanes(planes: Plane[]): void {

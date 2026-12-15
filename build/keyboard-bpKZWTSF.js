@@ -1,7 +1,7 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { Mesh, PlaneGeometry, CanvasTexture, DataTexture, RGBAFormat, Color, Vector2, ShaderMaterial, NoColorSpace, FileLoader, TextureLoader, LinearFilter, BufferGeometry, Box3, Sphere, BufferAttribute, Vector3, Plane, Object3D } from "three";
+import { FrontSide, Mesh, PlaneGeometry, CanvasTexture, DataTexture, RGBAFormat, Color, Vector2, ShaderMaterial, NoColorSpace, FileLoader, TextureLoader, LinearFilter, BufferGeometry, Box3, Sphere, BufferAttribute, Vector3, Plane, Object3D } from "three";
 const DirtyFlag = {
   None: 0,
   Parse: 1,
@@ -39,6 +39,8 @@ const DEFAULT_LETTER_SPACING = 0;
 const DEFAULT_PADDING = 0;
 const DEFAULT_MARGIN = 0;
 const DEFAULT_GAP = 0;
+const DEFAULT_SIDE = FrontSide;
+const DEFAULT_GRADIENT_ANGLE = 180;
 const DEFAULT_FONT_OPACITY = 1;
 const DEFAULT_BACKGROUND_OPACITY = 0.8;
 const DEFAULT_BACKGROUND_OPAQUE_OPACITY = 1;
@@ -846,6 +848,10 @@ uniform vec2 u_size;
 uniform vec2 u_tSize;
 uniform int u_backgroundMapping;
 uniform bool u_decodeTextureSRGB;
+uniform bool u_useGradient;
+uniform vec3 u_gradientColorA;
+uniform vec3 u_gradientColorB;
+uniform float u_gradientAngle;
 
 varying vec2 vUv;
 
@@ -931,7 +937,15 @@ void main() {
  vec3 texRgb = u_decodeTextureSRGB
   ? decodeSRGB( textureSample.rgb )
   : textureSample.rgb;
- vec3 blendedColor = texRgb * u_color;
+ vec3 baseColor = u_color;
+
+ if ( u_useGradient ) {
+    vec2 dir = vec2( sin( u_gradientAngle ), cos( u_gradientAngle ) );
+    float t = clamp( dot( vUv - 0.5, dir ) + 0.5, 0.0, 1.0 );
+    baseColor = mix( u_gradientColorA, u_gradientColorB, t );
+ }
+
+ vec3 blendedColor = texRgb * baseColor;
 
  float alpha = smoothstep( change, 0.0, edgeDist );
  float blendedOpacity = u_opacity * textureSample.a * alpha;
@@ -1062,7 +1076,11 @@ class MaterialController {
       u_borderOpacity: { value: styles.get("borderOpacity") },
       u_size: { value: new Vector2(1, 1) },
       u_tSize: { value: new Vector2(1, 1) },
-      u_decodeTextureSRGB: { value: false }
+      u_decodeTextureSRGB: { value: false },
+      u_useGradient: { value: false },
+      u_gradientColorA: { value: new Color() },
+      u_gradientColorB: { value: new Color() },
+      u_gradientAngle: { value: Math.PI }
     };
   }
   getBackgroundMaterial() {
@@ -1070,6 +1088,7 @@ class MaterialController {
       this.backgroundMaterial = new ShaderMaterial({
         uniforms: this.backgroundUniforms,
         transparent: true,
+        side: this.styles.get("side"),
         clipping: true,
         vertexShader: BACKGROUND_VERTEX_SHADER,
         fragmentShader: BACKGROUND_FRAGMENT_SHADER
@@ -1082,6 +1101,7 @@ class MaterialController {
       this.textMaterial = new ShaderMaterial({
         uniforms: this.textUniforms,
         transparent: true,
+        side: this.styles.get("side"),
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -2,
@@ -1135,6 +1155,23 @@ class MaterialController {
     this.backgroundUniforms.u_borderWidth.value = this.styles.get("borderWidth");
     this.backgroundUniforms.u_borderColor.value = this.styles.get("borderColor");
     this.backgroundUniforms.u_borderOpacity.value = this.styles.get("borderOpacity");
+    const gradient = this.styles.get("backgroundGradient");
+    if (gradient) {
+      const angleDeg = gradient.angle ?? DEFAULT_GRADIENT_ANGLE;
+      this.backgroundUniforms.u_useGradient.value = true;
+      this.backgroundUniforms.u_gradientColorA.value.copy(
+        gradient.colors[0]
+      );
+      this.backgroundUniforms.u_gradientColorB.value.copy(
+        gradient.colors[1]
+      );
+      this.backgroundUniforms.u_gradientAngle.value = angleDeg * Math.PI / 180;
+    } else {
+      this.backgroundUniforms.u_useGradient.value = false;
+    }
+    if (this.backgroundMaterial) {
+      this.backgroundMaterial.side = this.styles.get("side");
+    }
     const borderRadius = this.styles.get("borderRadius");
     if (Array.isArray(borderRadius)) {
       this.backgroundUniforms.u_borderRadiusTopLeft.value = borderRadius[0];
@@ -1157,6 +1194,9 @@ class MaterialController {
     this.textUniforms.u_opacity.value = this.styles.get("fontOpacity");
     this.textUniforms.u_pxRange.value = pxRange;
     this.textUniforms.u_useRGSS.value = this.styles.get("fontSupersampling");
+    if (this.textMaterial) {
+      this.textMaterial.side = this.styles.get("side");
+    }
   }
   setClippingPlanes(planes) {
     if (this.textMaterial) {
@@ -1381,6 +1421,16 @@ const PROPERTY_REGISTRY = {
   backgroundSize: {
     defaultValue: () => BackgroundSize.COVER,
     inheritable: false,
+    dirtyFlags: DirtyFlag.Visual
+  },
+  backgroundGradient: {
+    defaultValue: () => null,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Visual
+  },
+  side: {
+    defaultValue: () => DEFAULT_SIDE,
+    inheritable: true,
     dirtyFlags: DirtyFlag.Visual
   },
   borderRadius: {
@@ -2444,6 +2494,12 @@ class UINode extends Object3D {
   }
   getOffset() {
     return this.styles.get("offset");
+  }
+  getSide() {
+    return this.styles.get("side");
+  }
+  getBackgroundGradient() {
+    return this.styles.get("backgroundGradient");
   }
   getFontAsset() {
     if (this.resolvedFontAsset) {
@@ -7879,4 +7935,4 @@ export {
   FontKerning as y,
   FontRegistry as z
 };
-//# sourceMappingURL=keyboard-CTRv2v41.js.map
+//# sourceMappingURL=keyboard-bpKZWTSF.js.map
