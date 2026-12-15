@@ -1665,14 +1665,18 @@ function configureFontTexture(texture) {
   return texture;
 }
 class FontRegistry {
-  constructor() {
-    __publicField(this, "fileLoader", new FileLoader());
-    __publicField(this, "textureLoader", new TextureLoader());
+  constructor(options = {}) {
+    __publicField(this, "fileLoader");
+    __publicField(this, "textureLoader");
     __publicField(this, "fonts", /* @__PURE__ */ new Map());
     __publicField(this, "textures", /* @__PURE__ */ new Map());
     __publicField(this, "requestedFonts", /* @__PURE__ */ new Set());
     __publicField(this, "requestedTextures", /* @__PURE__ */ new Set());
+    __publicField(this, "pendingFontLoads", /* @__PURE__ */ new Map());
+    __publicField(this, "pendingTextureLoads", /* @__PURE__ */ new Map());
     __publicField(this, "records", /* @__PURE__ */ new Map());
+    this.fileLoader = options.fileLoader ?? new FileLoader();
+    this.textureLoader = options.textureLoader ?? new TextureLoader();
   }
   addFont(params) {
     const { name, json, texture } = params;
@@ -1689,6 +1693,36 @@ class FontRegistry {
       this.textures.set(name, configuredTexture);
     }
     return asset;
+  }
+  async loadFont(params) {
+    const { name, jsonUrl, textureUrl } = params;
+    const fontPromise = this.loadFontJsonAsync(jsonUrl);
+    const texturePromise = textureUrl ? this.loadTextureAsync(textureUrl) : Promise.resolve(void 0);
+    const [baseAsset, loadedTexture] = await Promise.all([
+      fontPromise,
+      texturePromise
+    ]);
+    const resolvedName = name ?? jsonUrl;
+    const asset = loadedTexture || resolvedName !== baseAsset.name ? {
+      ...baseAsset,
+      name: resolvedName,
+      texture: loadedTexture ?? baseAsset.texture
+    } : baseAsset;
+    this.fonts.set(jsonUrl, asset);
+    this.requestedFonts.add(jsonUrl);
+    this.fonts.set(resolvedName, asset);
+    this.requestedFonts.add(resolvedName);
+    if (loadedTexture) {
+      this.textures.set(resolvedName, loadedTexture);
+      this.requestedTextures.add(resolvedName);
+    }
+    return asset;
+  }
+  hasFont(name) {
+    return this.fonts.has(name);
+  }
+  getFont(name) {
+    return this.fonts.get(name);
   }
   setFontFamily(subscriber, fontFamily) {
     if (typeof fontFamily === "string") {
@@ -1708,24 +1742,15 @@ class FontRegistry {
       return;
     }
     const url = textureOrUrl;
-    if (!this.requestedTextures.has(url)) {
-      this.requestedTextures.add(url);
-      this.textureLoader.load(url, (loadedTexture) => {
-        const configured = configureFontTexture(loadedTexture);
-        this.textures.set(url, configured);
-        for (const record2 of this.records.values()) {
-          if (record2.textureKey === url) {
-            record2.component.onFontTextureLoaded(configured);
-          }
-        }
-      });
-    }
     const record = this.ensureRecord(subscriber);
     record.textureKey = url;
     const existingTexture = this.textures.get(url);
     if (existingTexture) {
       subscriber.onFontTextureLoaded(existingTexture);
+      return;
     }
+    void this.loadTextureAsync(url).catch(() => {
+    });
   }
   getFontOf(subscriber) {
     const direct = this.records.get(subscriber.id);
@@ -1743,6 +1768,22 @@ class FontRegistry {
   get recordCount() {
     return this.records.size;
   }
+  dispose() {
+    const disposed = /* @__PURE__ */ new Set();
+    for (const texture of this.textures.values()) {
+      if (!disposed.has(texture)) {
+        disposed.add(texture);
+        texture.dispose();
+      }
+    }
+    this.fonts.clear();
+    this.textures.clear();
+    this.requestedFonts.clear();
+    this.requestedTextures.clear();
+    this.pendingFontLoads.clear();
+    this.pendingTextureLoads.clear();
+    this.records.clear();
+  }
   ensureRecord(subscriber) {
     const existing = this.records.get(subscriber.id);
     if (existing) {
@@ -1753,27 +1794,107 @@ class FontRegistry {
     return created;
   }
   loadFontJson(subscriber, url) {
-    if (!this.requestedFonts.has(url)) {
-      this.requestedFonts.add(url);
-      this.fileLoader.load(url, (response) => {
-        const parsed = JSON.parse(String(response));
-        const asset = createFontAsset({ name: url, json: parsed });
-        this.fonts.set(url, asset);
-        for (const record2 of this.records.values()) {
-          if (record2.jsonKey === url) {
-            record2.asset = asset;
-            record2.component.onFontFamilyLoaded(asset);
-          }
-        }
-      });
-    }
     const record = this.ensureRecord(subscriber);
     record.jsonKey = url;
     const existing = this.fonts.get(url);
     if (existing) {
       record.asset = existing;
       subscriber.onFontFamilyLoaded(existing);
+      return;
     }
+    void this.loadFontJsonAsync(url).catch(() => {
+    });
+  }
+  loadFontJsonAsync(url) {
+    const cached = this.fonts.get(url);
+    if (cached) {
+      return Promise.resolve(cached);
+    }
+    const pending = this.pendingFontLoads.get(url);
+    if (pending) {
+      return pending;
+    }
+    this.requestedFonts.add(url);
+    let settled = false;
+    const promise = new Promise((resolve, reject) => {
+      this.fileLoader.load(
+        url,
+        (response) => {
+          settled = true;
+          try {
+            const parsed = JSON.parse(String(response));
+            const asset = createFontAsset({ name: url, json: parsed });
+            this.fonts.set(url, asset);
+            this.pendingFontLoads.delete(url);
+            for (const record of this.records.values()) {
+              if (record.jsonKey === url) {
+                record.asset = asset;
+                record.component.onFontFamilyLoaded(asset);
+              }
+            }
+            resolve(asset);
+          } catch (error) {
+            this.pendingFontLoads.delete(url);
+            this.requestedFonts.delete(url);
+            console.error(`Failed to parse font JSON from '${url}':`, error);
+            reject(error);
+          }
+        },
+        void 0,
+        (error) => {
+          settled = true;
+          this.pendingFontLoads.delete(url);
+          this.requestedFonts.delete(url);
+          console.error(`Failed to load font JSON from '${url}':`, error);
+          reject(error);
+        }
+      );
+    });
+    if (!settled) {
+      this.pendingFontLoads.set(url, promise);
+    }
+    return promise;
+  }
+  loadTextureAsync(url) {
+    const cached = this.textures.get(url);
+    if (cached) {
+      return Promise.resolve(cached);
+    }
+    const pending = this.pendingTextureLoads.get(url);
+    if (pending) {
+      return pending;
+    }
+    this.requestedTextures.add(url);
+    let settled = false;
+    const promise = new Promise((resolve, reject) => {
+      this.textureLoader.load(
+        url,
+        (loadedTexture) => {
+          settled = true;
+          const configured = configureFontTexture(loadedTexture);
+          this.textures.set(url, configured);
+          this.pendingTextureLoads.delete(url);
+          for (const record of this.records.values()) {
+            if (record.textureKey === url) {
+              record.component.onFontTextureLoaded(configured);
+            }
+          }
+          resolve(configured);
+        },
+        void 0,
+        (error) => {
+          settled = true;
+          this.pendingTextureLoads.delete(url);
+          this.requestedTextures.delete(url);
+          console.error(`Failed to load font texture from '${url}':`, error);
+          reject(error);
+        }
+      );
+    });
+    if (!settled) {
+      this.pendingTextureLoads.set(url, promise);
+    }
+    return promise;
   }
 }
 const MAX_AUTO_DELTA_SECONDS = 0.1;
@@ -7758,4 +7879,4 @@ export {
   FontKerning as y,
   FontRegistry as z
 };
-//# sourceMappingURL=keyboard-BxlA6MB4.js.map
+//# sourceMappingURL=keyboard-CTRv2v41.js.map

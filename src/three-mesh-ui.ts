@@ -15,6 +15,8 @@ import {
   FontRegistry,
   type AddFontParams,
   type FontRecord,
+  type FontRegistryOptions,
+  type LoadFontParams,
 } from './core/font-registry'
 import { PROPERTY_REGISTRY } from './core/property-registry'
 import { StateController } from './core/state-controller'
@@ -110,6 +112,9 @@ const update = (deltaSeconds?: number): void => {
 
 export interface FontLibraryFacade {
   addFont(name: string, json: FontJson, texture?: Texture): FontAsset
+  loadFont(params: LoadFontParams): Promise<FontAsset>
+  hasFont(name: string): boolean
+  getFont(name: string): FontAsset | undefined
   setFontFamily(
     subscriber: FontSubscriber,
     fontFamily: string | FontJson | FontAsset,
@@ -119,11 +124,21 @@ export interface FontLibraryFacade {
     textureOrUrl: string | Texture,
   ): void
   getFontOf(subscriber: FontSubscriber): FontRecord | undefined
+  dispose(): void
 }
 
 const FontLibrary: FontLibraryFacade = {
   addFont(name: string, json: FontJson, texture?: Texture): FontAsset {
     return getDefaultUIContext().fonts.addFont({ name, json, texture })
+  },
+  loadFont(params: LoadFontParams): Promise<FontAsset> {
+    return getDefaultUIContext().fonts.loadFont(params)
+  },
+  hasFont(name: string): boolean {
+    return getDefaultUIContext().fonts.hasFont(name)
+  },
+  getFont(name: string): FontAsset | undefined {
+    return getDefaultUIContext().fonts.getFont(name)
   },
   setFontFamily(
     subscriber: FontSubscriber,
@@ -139,6 +154,9 @@ const FontLibrary: FontLibraryFacade = {
   },
   getFontOf(subscriber: FontSubscriber): FontRecord | undefined {
     return getDefaultUIContext().fonts.getFontOf(subscriber)
+  },
+  dispose(): void {
+    getDefaultUIContext().fonts.dispose()
   },
 }
 
@@ -232,6 +250,7 @@ export type {
   FontKerningEntry,
   FontKerningValue,
   FontRecord,
+  FontRegistryOptions,
   FontSubscriber,
   GlyphDimensions,
   InlineBlockOptions,
@@ -248,6 +267,7 @@ export type {
   KeyCharVariant,
   KeyItemDefinition,
   KeymapDefinition,
+  LoadFontParams,
   MeasureGlyphParams,
   ResolvedSpacing,
   SpacingTuple2,

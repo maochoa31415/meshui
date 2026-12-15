@@ -4,7 +4,7 @@ import { InlineBlock, type InlineBlockOptions } from './components/inline-block'
 import { Text, type TextOptions } from './components/text';
 import { UINode, type UINodeOptions } from './components/ui-node';
 import { BackgroundSize, BestFit, DirtyFlag, FontKerning, TextType } from './core/constants';
-import { createFontAsset, FontRegistry, type AddFontParams, type FontRecord } from './core/font-registry';
+import { createFontAsset, FontRegistry, type AddFontParams, type FontRecord, type FontRegistryOptions, type LoadFontParams } from './core/font-registry';
 import { PROPERTY_REGISTRY } from './core/property-registry';
 import { StateController } from './core/state-controller';
 import { StyleStore } from './core/style-store';
@@ -27,9 +27,13 @@ import type { BuildTextMeshParams, GlyphDimensions, KerningLookupParams, Measure
 declare const update: (deltaSeconds?: number) => void;
 export interface FontLibraryFacade {
     addFont(name: string, json: FontJson, texture?: Texture): FontAsset;
+    loadFont(params: LoadFontParams): Promise<FontAsset>;
+    hasFont(name: string): boolean;
+    getFont(name: string): FontAsset | undefined;
     setFontFamily(subscriber: FontSubscriber, fontFamily: string | FontJson | FontAsset): void;
     setFontTexture(subscriber: FontSubscriber, textureOrUrl: string | Texture): void;
     getFontOf(subscriber: FontSubscriber): FontRecord | undefined;
+    dispose(): void;
 }
 declare const FontLibrary: FontLibraryFacade;
 declare const ThreeMeshUI: {
@@ -99,5 +103,5 @@ declare const ThreeMeshUI: {
     MSDFTextRenderer: typeof MSDFTextRenderer;
 };
 export { AlignItems, BackgroundSize, BestFit, Block, ClippingController, ContentDirection, createFontAsset, createUIContext, DirtyFlag, disposeSharedFrameGeometry, Easings, FontKerning, FontLibrary, FontRegistry, Frame, getDefaultKeymapRegistry, getDefaultUIContext, getSharedFrameGeometry, InlineBlock, InteractionManager, isSharedGeometry, JustifyContent, Keyboard, KeymapRegistry, MaterialController, MSDFTextRenderer, PROPERTY_REGISTRY, resolveSpacing, StateController, StyleStore, Text, TextAlign, TextRendererRegistry, TextType, TransitionController, UIContext, UINode, update, UpdateScheduler, Whitespace, };
-export type { AddFontParams, AlignItemsValue, BackgroundSizeValue, BestFitValue, BlockOptions, BorderRadiusTuple, BorderRadiusValue, BuildTextMeshParams, ComponentStateDefinition, ContentDirectionValue, Disposable, EasingFunction, FontAsset, FontCharMetrics, FontCommon, FontDistanceField, FontInfo, FontJson, FontKerningEntry, FontKerningValue, FontRecord, FontSubscriber, GlyphDimensions, InlineBlockOptions, InteractionEvent, InteractionHit, InteractionManagerOptions, InteractionStateNames, InteractiveTargetCallbacks, JustifyContentValue, KerningLookupParams, KeyboardKeyBlock, KeyboardOptions, KeyboardPanelBlock, KeyCharVariant, KeyItemDefinition, KeymapDefinition, MeasureGlyphParams, ResolvedSpacing, SpacingTuple2, SpacingTuple4, SpacingValue, StyleInput, StyleProperties, TextAlignValue, TextOptions, TextRenderer, TransitionConfig, UINodeOptions, UpdateTextMeshParams, WhitespaceValue, };
+export type { AddFontParams, AlignItemsValue, BackgroundSizeValue, BestFitValue, BlockOptions, BorderRadiusTuple, BorderRadiusValue, BuildTextMeshParams, ComponentStateDefinition, ContentDirectionValue, Disposable, EasingFunction, FontAsset, FontCharMetrics, FontCommon, FontDistanceField, FontInfo, FontJson, FontKerningEntry, FontKerningValue, FontRecord, FontRegistryOptions, FontSubscriber, GlyphDimensions, InlineBlockOptions, InteractionEvent, InteractionHit, InteractionManagerOptions, InteractionStateNames, InteractiveTargetCallbacks, JustifyContentValue, KerningLookupParams, KeyboardKeyBlock, KeyboardOptions, KeyboardPanelBlock, KeyCharVariant, KeyItemDefinition, KeymapDefinition, LoadFontParams, MeasureGlyphParams, ResolvedSpacing, SpacingTuple2, SpacingTuple4, SpacingValue, StyleInput, StyleProperties, TextAlignValue, TextOptions, TextRenderer, TransitionConfig, UINodeOptions, UpdateTextMeshParams, WhitespaceValue, };
 export default ThreeMeshUI;
