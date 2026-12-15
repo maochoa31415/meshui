@@ -1,9 +1,10 @@
-import { Object3D, type Plane, type Texture } from 'three'
+import { Object3D, type Plane, type Side, type Texture } from 'three'
 import { BestFit, DirtyFlag } from '../core/constants'
 import { StateController } from '../core/state-controller'
 import { StyleStore } from '../core/style-store'
 import { TransitionController } from '../core/transition-controller'
 import type {
+  BackgroundGradient,
   ComponentStateDefinition,
   Disposable,
   FontAsset,
@@ -184,6 +185,14 @@ export abstract class UINode
 
   getOffset(): number {
     return this.styles.get('offset')
+  }
+
+  getSide(): Side {
+    return this.styles.get('side')
+  }
+
+  getBackgroundGradient(): BackgroundGradient | null {
+    return this.styles.get('backgroundGradient')
   }
 
   getFontAsset(): FontAsset | null {

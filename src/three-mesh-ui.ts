@@ -23,6 +23,7 @@ import { StateController } from './core/state-controller'
 import { StyleStore } from './core/style-store'
 import { Easings, TransitionController } from './core/transition-controller'
 import type {
+  BackgroundGradient,
   BackgroundSizeValue,
   BestFitValue,
   BorderRadiusTuple,
@@ -231,6 +232,7 @@ export {
 export type {
   AddFontParams,
   AlignItemsValue,
+  BackgroundGradient,
   BackgroundSizeValue,
   BestFitValue,
   BlockOptions,

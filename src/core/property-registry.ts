@@ -25,6 +25,7 @@ import {
   DEFAULT_MARGIN,
   DEFAULT_OFFSET,
   DEFAULT_PADDING,
+  DEFAULT_SIDE,
   DirtyFlag,
   FontKerning,
   TextType,
@@ -208,6 +209,16 @@ export const PROPERTY_REGISTRY: PropertyRegistryMap = {
   backgroundSize: {
     defaultValue: () => BackgroundSize.COVER,
     inheritable: false,
+    dirtyFlags: DirtyFlag.Visual,
+  },
+  backgroundGradient: {
+    defaultValue: () => null,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Visual,
+  },
+  side: {
+    defaultValue: () => DEFAULT_SIDE,
+    inheritable: true,
     dirtyFlags: DirtyFlag.Visual,
   },
   borderRadius: {

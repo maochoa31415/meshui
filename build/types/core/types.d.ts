@@ -1,4 +1,4 @@
-import type { Color, Texture } from 'three';
+import type { Color, Side, Texture } from 'three';
 import type { AlignItemsValue, ContentDirectionValue, JustifyContentValue, TextAlignValue, WhitespaceValue } from '../layout/constants';
 import type { BackgroundSize, BestFit, FontKerning } from './constants';
 export type BackgroundSizeValue = (typeof BackgroundSize)[keyof typeof BackgroundSize];
@@ -19,6 +19,10 @@ export interface ResolvedSpacing {
     readonly right: number;
     readonly bottom: number;
     readonly left: number;
+}
+export interface BackgroundGradient {
+    readonly colors: readonly [Color, Color];
+    readonly angle?: number;
 }
 export interface Disposable {
     dispose(): void;
@@ -94,6 +98,8 @@ export interface StyleProperties {
     backgroundOpacity: number;
     backgroundTexture: Texture | null;
     backgroundSize: BackgroundSizeValue;
+    backgroundGradient: BackgroundGradient | null;
+    side: Side;
     borderRadius: BorderRadiusValue;
     borderWidth: number;
     borderColor: Color;
