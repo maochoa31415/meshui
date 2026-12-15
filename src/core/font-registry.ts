@@ -1,5 +1,6 @@
 import { FileLoader, LinearFilter, Texture, TextureLoader } from 'three'
 import type {
+  Disposable,
   FontAsset,
   FontCharMetrics,
   FontJson,
@@ -17,6 +18,35 @@ export interface AddFontParams {
   readonly name: string
   readonly json: FontJson
   readonly texture?: Texture
+}
+
+export interface LoadFontParams {
+  readonly name?: string
+  readonly jsonUrl: string
+  readonly textureUrl?: string
+}
+
+export interface FontFileLoaderLike {
+  load(
+    url: string,
+    onLoad?: (data: string | ArrayBuffer) => void,
+    onProgress?: (event: ProgressEvent) => void,
+    onError?: (err: unknown) => void,
+  ): void
+}
+
+export interface FontTextureLoaderLike {
+  load(
+    url: string,
+    onLoad?: (texture: Texture) => void,
+    onProgress?: (event: ProgressEvent) => void,
+    onError?: (err: unknown) => void,
+  ): Texture | void
+}
+
+export interface FontRegistryOptions {
+  readonly fileLoader?: FontFileLoaderLike
+  readonly textureLoader?: FontTextureLoaderLike
 }
 
 export function createFontAsset(params: AddFontParams): FontAsset {
@@ -58,14 +88,21 @@ function configureFontTexture(texture: Texture): Texture {
   return texture
 }
 
-export class FontRegistry {
-  private readonly fileLoader = new FileLoader()
-  private readonly textureLoader = new TextureLoader()
+export class FontRegistry implements Disposable {
+  private readonly fileLoader: FontFileLoaderLike
+  private readonly textureLoader: FontTextureLoaderLike
   private readonly fonts = new Map<string, FontAsset>()
   private readonly textures = new Map<string, Texture>()
   private readonly requestedFonts = new Set<string>()
   private readonly requestedTextures = new Set<string>()
+  private readonly pendingFontLoads = new Map<string, Promise<FontAsset>>()
+  private readonly pendingTextureLoads = new Map<string, Promise<Texture>>()
   private readonly records = new Map<number, FontRecord>()
+
+  constructor(options: FontRegistryOptions = {}) {
+    this.fileLoader = options.fileLoader ?? new FileLoader()
+    this.textureLoader = options.textureLoader ?? new TextureLoader()
+  }
 
   addFont(params: AddFontParams): FontAsset {
     const { name, json, texture } = params
@@ -87,6 +124,47 @@ export class FontRegistry {
     }
 
     return asset
+  }
+
+  async loadFont(params: LoadFontParams): Promise<FontAsset> {
+    const { name, jsonUrl, textureUrl } = params
+    const fontPromise = this.loadFontJsonAsync(jsonUrl)
+    const texturePromise = textureUrl
+      ? this.loadTextureAsync(textureUrl)
+      : Promise.resolve(undefined)
+    const [baseAsset, loadedTexture] = await Promise.all([
+      fontPromise,
+      texturePromise,
+    ])
+    const resolvedName = name ?? jsonUrl
+    const asset: FontAsset =
+      loadedTexture || resolvedName !== baseAsset.name
+        ? {
+          ...baseAsset,
+          name: resolvedName,
+          texture: loadedTexture ?? baseAsset.texture,
+        }
+        : baseAsset
+
+    this.fonts.set(jsonUrl, asset)
+    this.requestedFonts.add(jsonUrl)
+    this.fonts.set(resolvedName, asset)
+    this.requestedFonts.add(resolvedName)
+
+    if (loadedTexture) {
+      this.textures.set(resolvedName, loadedTexture)
+      this.requestedTextures.add(resolvedName)
+    }
+
+    return asset
+  }
+
+  hasFont(name: string): boolean {
+    return this.fonts.has(name)
+  }
+
+  getFont(name: string): FontAsset | undefined {
+    return this.fonts.get(name)
   }
 
   setFontFamily(
@@ -122,23 +200,6 @@ export class FontRegistry {
     }
 
     const url = textureOrUrl
-
-    if (!this.requestedTextures.has(url)) {
-      this.requestedTextures.add(url)
-
-      this.textureLoader.load(url, (loadedTexture) => {
-        const configured = configureFontTexture(loadedTexture)
-
-        this.textures.set(url, configured)
-
-        for (const record of this.records.values()) {
-          if (record.textureKey === url) {
-            record.component.onFontTextureLoaded(configured)
-          }
-        }
-      })
-    }
-
     const record = this.ensureRecord(subscriber)
 
     record.textureKey = url
@@ -147,7 +208,11 @@ export class FontRegistry {
 
     if (existingTexture) {
       subscriber.onFontTextureLoaded(existingTexture)
+
+      return
     }
+
+    void this.loadTextureAsync(url).catch(() => {})
   }
 
   getFontOf(subscriber: FontSubscriber): FontRecord | undefined {
@@ -172,6 +237,25 @@ export class FontRegistry {
     return this.records.size
   }
 
+  dispose(): void {
+    const disposed = new Set<Texture>()
+
+    for (const texture of this.textures.values()) {
+      if (!disposed.has(texture)) {
+        disposed.add(texture)
+        texture.dispose()
+      }
+    }
+
+    this.fonts.clear()
+    this.textures.clear()
+    this.requestedFonts.clear()
+    this.requestedTextures.clear()
+    this.pendingFontLoads.clear()
+    this.pendingTextureLoads.clear()
+    this.records.clear()
+  }
+
   private ensureRecord(subscriber: FontSubscriber): FontRecord {
     const existing = this.records.get(subscriber.id)
 
@@ -187,24 +271,6 @@ export class FontRegistry {
   }
 
   private loadFontJson(subscriber: FontSubscriber, url: string): void {
-    if (!this.requestedFonts.has(url)) {
-      this.requestedFonts.add(url)
-
-      this.fileLoader.load(url, (response) => {
-        const parsed = JSON.parse(String(response)) as FontJson
-        const asset = createFontAsset({ name: url, json: parsed })
-
-        this.fonts.set(url, asset)
-
-        for (const record of this.records.values()) {
-          if (record.jsonKey === url) {
-            record.asset = asset
-            record.component.onFontFamilyLoaded(asset)
-          }
-        }
-      })
-    }
-
     const record = this.ensureRecord(subscriber)
 
     record.jsonKey = url
@@ -214,6 +280,127 @@ export class FontRegistry {
     if (existing) {
       record.asset = existing
       subscriber.onFontFamilyLoaded(existing)
+
+      return
     }
+
+    void this.loadFontJsonAsync(url).catch(() => {})
+  }
+
+  private loadFontJsonAsync(url: string): Promise<FontAsset> {
+    const cached = this.fonts.get(url)
+
+    if (cached) {
+      return Promise.resolve(cached)
+    }
+
+    const pending = this.pendingFontLoads.get(url)
+
+    if (pending) {
+      return pending
+    }
+
+    this.requestedFonts.add(url)
+
+    let settled = false
+
+    const promise = new Promise<FontAsset>((resolve, reject) => {
+      this.fileLoader.load(
+        url,
+        (response) => {
+          settled = true
+
+          try {
+            const parsed = JSON.parse(String(response)) as FontJson
+            const asset = createFontAsset({ name: url, json: parsed })
+
+            this.fonts.set(url, asset)
+            this.pendingFontLoads.delete(url)
+
+            for (const record of this.records.values()) {
+              if (record.jsonKey === url) {
+                record.asset = asset
+                record.component.onFontFamilyLoaded(asset)
+              }
+            }
+
+            resolve(asset)
+          } catch (error) {
+            this.pendingFontLoads.delete(url)
+            this.requestedFonts.delete(url)
+            console.error(`Failed to parse font JSON from '${url}':`, error)
+            reject(error)
+          }
+        },
+        undefined,
+        (error) => {
+          settled = true
+          this.pendingFontLoads.delete(url)
+          this.requestedFonts.delete(url)
+          console.error(`Failed to load font JSON from '${url}':`, error)
+          reject(error)
+        },
+      )
+    })
+
+    if (!settled) {
+      this.pendingFontLoads.set(url, promise)
+    }
+
+    return promise
+  }
+
+  private loadTextureAsync(url: string): Promise<Texture> {
+    const cached = this.textures.get(url)
+
+    if (cached) {
+      return Promise.resolve(cached)
+    }
+
+    const pending = this.pendingTextureLoads.get(url)
+
+    if (pending) {
+      return pending
+    }
+
+    this.requestedTextures.add(url)
+
+    let settled = false
+
+    const promise = new Promise<Texture>((resolve, reject) => {
+      this.textureLoader.load(
+        url,
+        (loadedTexture) => {
+          settled = true
+
+          const configured = configureFontTexture(loadedTexture)
+
+          this.textures.set(url, configured)
+          this.pendingTextureLoads.delete(url)
+
+          for (const record of this.records.values()) {
+            if (record.textureKey === url) {
+              record.component.onFontTextureLoaded(configured)
+            }
+          }
+
+          resolve(configured)
+        },
+        undefined,
+        (error) => {
+          settled = true
+          this.pendingTextureLoads.delete(url)
+          this.requestedTextures.delete(url)
+          console.error(`Failed to load font texture from '${url}':`, error)
+          reject(error)
+        },
+      )
+    })
+
+    if (!settled) {
+      this.pendingTextureLoads.set(url, promise)
+    }
+
+    return promise
   }
 }
