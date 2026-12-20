@@ -1,19 +1,19 @@
 {
-  "name": "three-mesh-ui",
-  "version": "6.5.4",
+  "name": "three-vr-ui",
+  "version": "0.1.0",
   "description": "a library on top of three.js to help in creating 3D user interfaces",
   "type": "module",
   "engines": {
     "node": ">=20.0.0"
   },
-  "main": "./build/three-mesh-ui.js",
-  "module": "./build/three-mesh-ui.js",
-  "types": "./build/types/three-mesh-ui.d.ts",
+  "main": "./build/three-vr-ui.js",
+  "module": "./build/three-vr-ui.js",
+  "types": "./build/types/three-vr-ui.d.ts",
   "exports": {
     ".": {
-      "types": "./build/types/three-mesh-ui.d.ts",
-      "import": "./build/three-mesh-ui.js",
-      "default": "./build/three-mesh-ui.js"
+      "types": "./build/types/three-vr-ui.d.ts",
+      "import": "./build/three-vr-ui.js",
+      "default": "./build/three-vr-ui.js"
     },
     "./keyboard": {
       "types": "./build/types/keyboard/index.d.ts",
@@ -42,7 +42,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/felixmariotto/Three-Mesh-UI.git"
+    "url": "git+https://github.com/maochoa31415/meshui.git"
   },
   "keywords": [
     "three.js",
@@ -56,9 +56,9 @@
   "author": "felix mariotto",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/felixmariotto/Three-Mesh-UI/issues"
+    "url": "https://github.com/maochoa31415/meshui/issues"
   },
-  "homepage": "https://github.com/felixmariotto/Three-Mesh-UI#readme",
+  "homepage": "https://github.com/maochoa31415/meshui#readme",
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "@stylistic/eslint-plugin": "^5.7.0",

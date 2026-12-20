@@ -263,7 +263,7 @@ const FontLibrary = {
     getDefaultUIContext().fonts.dispose();
   }
 };
-const ThreeMeshUI = {
+const ThreeVRUI = {
   Block,
   Text,
   InlineBlock,
@@ -287,6 +287,7 @@ const ThreeMeshUI = {
   TextRendererRegistry,
   MSDFTextRenderer
 };
+const ThreeMeshUI = ThreeVRUI;
 export {
   AlignItems,
   v as BackgroundSize,
@@ -314,6 +315,8 @@ export {
   TextAlign,
   TextRendererRegistry,
   Q as TextType,
+  ThreeMeshUI,
+  ThreeVRUI,
   TransitionController,
   UIContext,
   V as UINode,
@@ -321,7 +324,7 @@ export {
   Whitespace,
   Y as createFontAsset,
   createUIContext,
-  ThreeMeshUI as default,
+  ThreeVRUI as default,
   Z as disposeSharedFrameGeometry,
   getDefaultKeymapRegistry,
   getDefaultUIContext,
@@ -330,4 +333,4 @@ export {
   a0 as resolveSpacing,
   update
 };
-//# sourceMappingURL=three-mesh-ui.js.map
+//# sourceMappingURL=three-vr-ui.js.map
