@@ -174,7 +174,7 @@ function makePanel() {
     width: 0.4,
     height: 0.15,
     justifyContent: 'center',
-    offset: 0.035,
+    offset: 0.001,
     borderRadius: 0.075
   }
 
@@ -191,7 +191,7 @@ function makePanel() {
   const hoveredStateAttributes = {
     state: 'hovered',
     attributes: {
-      offset: 0.045,
+      offset: 0.004,
       backgroundColor: new THREE.Color(0x999999),
       backgroundOpacity: 1,
       fontColor: new THREE.Color(0xffffff)
@@ -202,7 +202,7 @@ function makePanel() {
   const idleStateAttributes = {
     state: 'idle',
     attributes: {
-      offset: 0.035,
+      offset: 0.001,
       backgroundColor: new THREE.Color(0x666666),
       backgroundOpacity: 0.3,
       fontColor: new THREE.Color(0xffffff)
@@ -213,7 +213,7 @@ function makePanel() {
   const selectedStateAttributes = {
     state: 'selected',
     attributes: {
-      offset: 0.015,
+      offset: 0,
       backgroundColor: new THREE.Color(0x777777),
       backgroundOpacity: 1,
       fontColor: new THREE.Color(0x222222)
