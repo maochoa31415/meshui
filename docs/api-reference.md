@@ -106,6 +106,65 @@ Methods:
 
 ---
 
+## `GazePointer` & `GazeReticle`
+
+Composable center-gaze pointer with optional dwell-time auto-click and a customizable 3D reticle.
+
+```typescript
+new GazePointer(options: GazePointerOptions)
+new GazeReticle(options?: GazeReticleOptions)
+```
+
+### `GazePointerOptions`
+
+| Option | Type | Description |
+|---|---|---|
+| `camera` | `Camera` | Camera used to compute the center-screen gaze ray and billboard the reticle |
+| `interaction` | `InteractionManager` | Target manager driven via `updateFromRay(ray, isSelecting)` |
+| `domElement` | `HTMLElement` | Optional element for `pointerdown`/`pointerup`/`pointercancel`/`pointerleave` (Cardboard/touch) |
+| `xrSession` | `GazeXRSessionLike` | Optional WebXR session for `selectstart`/`selectend` |
+| `dwellTime` | `number` | Optional dwell duration in seconds (`<= 0` or `undefined` disables dwell) |
+| `reticle` | `GazeReticleOptions \| false` | Reticle configuration, or `false` for headless mode |
+| `enabled` | `boolean` | Initial enabled state (default `true`) |
+
+### `GazeReticleOptions`
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `color` | `ColorRepresentation` | `0xffffff` | Base dot color when idle |
+| `hoverColor` | `ColorRepresentation` | `0x38bdf8` | Dot color when hovering a target |
+| `progressColor` | `ColorRepresentation` | `hoverColor` | Dwell progress ring color |
+| `radius` | `number` | `0.015` | Base radius of the built-in dot |
+| `hoverScale` | `number` | `1.25` | Scale multiplier when hovering (`1` disables scaling) |
+| `distance` | `number` | `2` | Default reticle distance when nothing is hit |
+| `surfaceOffset` | `number` | `0.01` | Offset pulled toward the camera from a hit point |
+| `renderOrder` | `number` | `999` | `renderOrder` for built-in dot and ring meshes |
+| `reticleMesh` | `Object3D` | `undefined` | Custom mesh/sprite (textures, custom geometry); never disposed by `GazeReticle` |
+| `visible` | `boolean` | `true` | Initial visibility |
+
+### `GazePointer` Methods & Properties
+
+- `reticle: GazeReticle | null` (`null` in headless mode)
+- `dwellProgress: number` (`0..1`)
+- `enabled: boolean` / `isSelecting: boolean`
+- `update(deltaSeconds?: number) => InteractionHit | null`
+- `setSelecting(isSelecting) => this` / `trigger() => void`
+- `setCamera(camera) => this` / `setEnabled(enabled) => this` / `setDwellTime(seconds) => this`
+- `setXRSession(session | null) => this`
+- `attachDomListeners()` / `detachDomListeners()`
+- `dispose()`
+
+### `GazeReticle` Methods & Properties
+
+- `extends THREE.Group implements Disposable`
+- `usesCustomMesh: boolean`
+- `setColor(color) => this` / `setHoverColor(color) => this` / `setProgressColor(color) => this`
+- `setHoverScale(scale) => this` / `setDistance(distance) => this`
+- `updateVisual(ray, camera, hit, isHovered, dwellProgress) => void`
+- `dispose()`
+
+---
+
 ## Master Style Properties (`PROPERTY_REGISTRY`)
 
 | Property | Type | Default | Inheritable | DirtyFlag |
@@ -156,4 +215,4 @@ Methods:
 
 ## Key Exported Types
 
-`BackgroundGradient`, `BackgroundSizeValue`, `BestFitValue`, `BlockOptions`, `BorderRadiusTuple`, `BorderRadiusValue`, `BuildTextMeshParams`, `ComponentStateDefinition`, `ContentDirectionValue`, `Disposable`, `EasingFunction`, `FontAsset`, `FontJson`, `FontRegistryOptions`, `InlineBlockOptions`, `InteractionEvent`, `InteractionHit`, `InteractionManagerOptions`, `InteractionStateNames`, `InteractiveTargetCallbacks`, `JustifyContentValue`, `KeyboardKeyBlock`, `KeyboardOptions`, `KeyboardPanelBlock`, `KeymapDefinition`, `LoadFontParams`, `ResolvedSpacing`, `SpacingTuple2`, `SpacingTuple4`, `SpacingValue`, `StyleInput`, `StyleProperties`, `TextAlignValue`, `TextOptions`, `TextRenderer`, `TransitionConfig`, `UINodeOptions`, `UpdateTextMeshParams`, `WhitespaceValue`.
+`BackgroundGradient`, `BackgroundSizeValue`, `BestFitValue`, `BlockOptions`, `BorderRadiusTuple`, `BorderRadiusValue`, `BuildTextMeshParams`, `ComponentStateDefinition`, `ContentDirectionValue`, `Disposable`, `EasingFunction`, `FontAsset`, `FontJson`, `FontRegistryOptions`, `GazePointerOptions`, `GazeReticleOptions`, `GazeXRSessionLike`, `InlineBlockOptions`, `InteractionEvent`, `InteractionHit`, `InteractionManagerOptions`, `InteractionStateNames`, `InteractiveTargetCallbacks`, `JustifyContentValue`, `KeyboardKeyBlock`, `KeyboardOptions`, `KeyboardPanelBlock`, `KeymapDefinition`, `LoadFontParams`, `ResolvedSpacing`, `SpacingTuple2`, `SpacingTuple4`, `SpacingValue`, `StyleInput`, `StyleProperties`, `TextAlignValue`, `TextOptions`, `TextRenderer`, `TransitionConfig`, `UINodeOptions`, `UpdateTextMeshParams`, `WhitespaceValue`.

@@ -12,7 +12,7 @@ import { Easings, TransitionController } from './core/transition-controller';
 import type { BackgroundGradient, BackgroundSizeValue, BestFitValue, BorderRadiusTuple, BorderRadiusValue, ComponentStateDefinition, Disposable, EasingFunction, FontAsset, FontCharMetrics, FontCommon, FontDistanceField, FontInfo, FontJson, FontKerningEntry, FontKerningValue, FontSubscriber, ResolvedSpacing, SpacingTuple2, SpacingTuple4, SpacingValue, StyleInput, StyleProperties, TransitionConfig } from './core/types';
 import { createUIContext, getDefaultUIContext, UIContext } from './core/ui-context';
 import { UpdateScheduler } from './core/update-scheduler';
-import { InteractionManager, type InteractionEvent, type InteractionHit, type InteractionManagerOptions, type InteractionStateNames, type InteractiveTargetCallbacks } from './interaction';
+import { GazePointer, type GazePointerOptions, GazeReticle, type GazeReticleOptions, type GazeXRSessionLike, InteractionManager, type InteractionEvent, type InteractionHit, type InteractionManagerOptions, type InteractionStateNames, type InteractiveTargetCallbacks } from './interaction';
 import { Keyboard } from './keyboard/keyboard';
 import { getDefaultKeymapRegistry, KeymapRegistry } from './keyboard/keymap-registry';
 import type { KeyboardKeyBlock, KeyboardOptions, KeyboardPanelBlock, KeyCharVariant, KeyItemDefinition, KeymapDefinition } from './keyboard/types';
@@ -92,6 +92,8 @@ declare const ThreeVRUI: {
         readonly easeInOutQuad: (t: number) => number;
         readonly easeOutCubic: (t: number) => number;
     };
+    GazePointer: typeof GazePointer;
+    GazeReticle: typeof GazeReticle;
     InteractionManager: typeof InteractionManager;
     TransitionController: typeof TransitionController;
     UIContext: typeof UIContext;
@@ -158,6 +160,8 @@ declare const ThreeMeshUI: {
         readonly easeInOutQuad: (t: number) => number;
         readonly easeOutCubic: (t: number) => number;
     };
+    GazePointer: typeof GazePointer;
+    GazeReticle: typeof GazeReticle;
     InteractionManager: typeof InteractionManager;
     TransitionController: typeof TransitionController;
     UIContext: typeof UIContext;
@@ -168,6 +172,6 @@ declare const ThreeMeshUI: {
     TextRendererRegistry: typeof TextRendererRegistry;
     MSDFTextRenderer: typeof MSDFTextRenderer;
 };
-export { AlignItems, BackgroundSize, BestFit, Block, ClippingController, ContentDirection, createFontAsset, createUIContext, DirtyFlag, disposeSharedFrameGeometry, Easings, FontKerning, FontLibrary, FontRegistry, Frame, getDefaultKeymapRegistry, getDefaultUIContext, getSharedFrameGeometry, InlineBlock, InteractionManager, isSharedGeometry, JustifyContent, Keyboard, KeymapRegistry, MaterialController, MSDFTextRenderer, PROPERTY_REGISTRY, resolveSpacing, StateController, StyleStore, Text, TextAlign, TextRendererRegistry, TextType, ThreeMeshUI, ThreeVRUI, TransitionController, UIContext, UINode, update, UpdateScheduler, Whitespace, };
-export type { AddFontParams, AlignItemsValue, BackgroundGradient, BackgroundSizeValue, BestFitValue, BlockOptions, BorderRadiusTuple, BorderRadiusValue, BuildTextMeshParams, ComponentStateDefinition, ContentDirectionValue, Disposable, EasingFunction, FontAsset, FontCharMetrics, FontCommon, FontDistanceField, FontInfo, FontJson, FontKerningEntry, FontKerningValue, FontRecord, FontRegistryOptions, FontSubscriber, GlyphDimensions, InlineBlockOptions, InteractionEvent, InteractionHit, InteractionManagerOptions, InteractionStateNames, InteractiveTargetCallbacks, JustifyContentValue, KerningLookupParams, KeyboardKeyBlock, KeyboardOptions, KeyboardPanelBlock, KeyCharVariant, KeyItemDefinition, KeymapDefinition, LoadFontParams, MeasureGlyphParams, ResolvedSpacing, SpacingTuple2, SpacingTuple4, SpacingValue, StyleInput, StyleProperties, TextAlignValue, TextOptions, TextRenderer, TransitionConfig, UINodeOptions, UpdateTextMeshParams, WhitespaceValue, };
+export { AlignItems, BackgroundSize, BestFit, Block, ClippingController, ContentDirection, createFontAsset, createUIContext, DirtyFlag, disposeSharedFrameGeometry, Easings, FontKerning, FontLibrary, FontRegistry, Frame, GazePointer, GazeReticle, getDefaultKeymapRegistry, getDefaultUIContext, getSharedFrameGeometry, InlineBlock, InteractionManager, isSharedGeometry, JustifyContent, Keyboard, KeymapRegistry, MaterialController, MSDFTextRenderer, PROPERTY_REGISTRY, resolveSpacing, StateController, StyleStore, Text, TextAlign, TextRendererRegistry, TextType, ThreeMeshUI, ThreeVRUI, TransitionController, UIContext, UINode, update, UpdateScheduler, Whitespace, };
+export type { AddFontParams, AlignItemsValue, BackgroundGradient, BackgroundSizeValue, BestFitValue, BlockOptions, BorderRadiusTuple, BorderRadiusValue, BuildTextMeshParams, ComponentStateDefinition, ContentDirectionValue, Disposable, EasingFunction, FontAsset, FontCharMetrics, FontCommon, FontDistanceField, FontInfo, FontJson, FontKerningEntry, FontKerningValue, FontRecord, FontRegistryOptions, FontSubscriber, GazePointerOptions, GazeReticleOptions, GazeXRSessionLike, GlyphDimensions, InlineBlockOptions, InteractionEvent, InteractionHit, InteractionManagerOptions, InteractionStateNames, InteractiveTargetCallbacks, JustifyContentValue, KerningLookupParams, KeyboardKeyBlock, KeyboardOptions, KeyboardPanelBlock, KeyCharVariant, KeyItemDefinition, KeymapDefinition, LoadFontParams, MeasureGlyphParams, ResolvedSpacing, SpacingTuple2, SpacingTuple4, SpacingValue, StyleInput, StyleProperties, TextAlignValue, TextOptions, TextRenderer, TransitionConfig, UINodeOptions, UpdateTextMeshParams, WhitespaceValue, };
 export default ThreeVRUI;

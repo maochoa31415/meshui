@@ -3,7 +3,447 @@ var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { en
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 import { M as MSDFTextRenderer, T as TextRendererRegistry, n as getDefaultKeymapRegistry, m as KeymapRegistry, o as getDefaultUIContext, p as createUIContext, U as UIContext, q as TransitionController, r as Easings, s as DirtyFlag, C as ContentDirection, A as AlignItems, J as JustifyContent, W as Whitespace, t as TextAlign, k as Keyboard, I as InlineBlock, u as Text, B as Block } from "./keyboard-bpKZWTSF.js";
 import { v, w, x, y, z, G, H, P, L, O, Q, V, X, Y, Z, _, $, a0 } from "./keyboard-bpKZWTSF.js";
-import { Raycaster, Vector2 } from "three";
+import { Group, Color, Vector3, CircleGeometry, MeshBasicMaterial, Mesh, RingGeometry, ShaderMaterial, DoubleSide, Ray, Raycaster, Vector2 } from "three";
+const DEFAULT_COLOR = 16777215;
+const DEFAULT_HOVER_COLOR = 3718648;
+const DEFAULT_RADIUS = 0.015;
+const DEFAULT_HOVER_SCALE = 1.25;
+const DEFAULT_DISTANCE = 2;
+const DEFAULT_SURFACE_OFFSET = 0.01;
+const DEFAULT_RENDER_ORDER = 999;
+const DWELL_VERTEX_SHADER = (
+  /* glsl */
+  `
+varying vec2 vLocalPos;
+
+void main() {
+  vLocalPos = position.xy;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`
+);
+const DWELL_FRAGMENT_SHADER = (
+  /* glsl */
+  `
+uniform float uProgress;
+uniform vec3 uColor;
+varying vec2 vLocalPos;
+
+const float TWO_PI = 6.28318530718;
+
+void main() {
+  float angle = atan(vLocalPos.x, vLocalPos.y);
+  float normalized = mod(angle, TWO_PI) / TWO_PI;
+
+  if (uProgress <= 0.0 || normalized > uProgress) {
+    discard;
+  }
+
+  gl_FragColor = vec4(uColor, 1.0);
+}
+`
+);
+class GazeReticle extends Group {
+  constructor(options = {}) {
+    super();
+    __publicField(this, "usesCustomMesh");
+    __publicField(this, "idleColor", new Color(DEFAULT_COLOR));
+    __publicField(this, "hoverColor", new Color(DEFAULT_HOVER_COLOR));
+    __publicField(this, "progressColor", new Color(DEFAULT_HOVER_COLOR));
+    __publicField(this, "targetPosition", new Vector3());
+    __publicField(this, "baseScale", new Vector3(1, 1, 1));
+    __publicField(this, "hasExplicitProgressColor");
+    __publicField(this, "hoverScale");
+    __publicField(this, "distance");
+    __publicField(this, "surfaceOffset");
+    __publicField(this, "disposed", false);
+    __publicField(this, "customMesh", null);
+    __publicField(this, "contentGroup", null);
+    __publicField(this, "dotGeometry", null);
+    __publicField(this, "dotMaterial", null);
+    __publicField(this, "ringGeometry", null);
+    __publicField(this, "ringMaterial", null);
+    __publicField(this, "ringMesh", null);
+    this.idleColor.set(options.color ?? DEFAULT_COLOR);
+    this.hoverColor.set(options.hoverColor ?? DEFAULT_HOVER_COLOR);
+    this.hasExplicitProgressColor = options.progressColor !== void 0;
+    this.progressColor.set(
+      options.progressColor ?? options.hoverColor ?? DEFAULT_HOVER_COLOR
+    );
+    this.hoverScale = options.hoverScale ?? DEFAULT_HOVER_SCALE;
+    this.distance = options.distance ?? DEFAULT_DISTANCE;
+    this.surfaceOffset = options.surfaceOffset ?? DEFAULT_SURFACE_OFFSET;
+    this.visible = options.visible ?? true;
+    const renderOrder = options.renderOrder ?? DEFAULT_RENDER_ORDER;
+    if (options.reticleMesh) {
+      this.usesCustomMesh = true;
+      this.customMesh = options.reticleMesh;
+      this.baseScale.copy(options.reticleMesh.scale);
+      this.add(options.reticleMesh);
+    } else {
+      this.usesCustomMesh = false;
+      const radius = options.radius ?? DEFAULT_RADIUS;
+      const contentGroup = new Group();
+      const dotGeometry = new CircleGeometry(radius, 24);
+      const dotMaterial = new MeshBasicMaterial({
+        color: this.idleColor.clone(),
+        depthTest: false,
+        transparent: true
+      });
+      const dotMesh = new Mesh(dotGeometry, dotMaterial);
+      dotMesh.renderOrder = renderOrder;
+      const ringGeometry = new RingGeometry(radius * 1.45, radius * 1.9, 32);
+      const ringMaterial = new ShaderMaterial({
+        vertexShader: DWELL_VERTEX_SHADER,
+        fragmentShader: DWELL_FRAGMENT_SHADER,
+        uniforms: {
+          uProgress: { value: 0 },
+          uColor: { value: this.progressColor.clone() }
+        },
+        transparent: true,
+        depthTest: false,
+        side: DoubleSide
+      });
+      const ringMesh = new Mesh(ringGeometry, ringMaterial);
+      ringMesh.renderOrder = renderOrder;
+      ringMesh.visible = false;
+      contentGroup.add(dotMesh);
+      contentGroup.add(ringMesh);
+      this.add(contentGroup);
+      this.contentGroup = contentGroup;
+      this.dotGeometry = dotGeometry;
+      this.dotMaterial = dotMaterial;
+      this.ringGeometry = ringGeometry;
+      this.ringMaterial = ringMaterial;
+      this.ringMesh = ringMesh;
+    }
+  }
+  setColor(color) {
+    this.idleColor.set(color);
+    return this;
+  }
+  setHoverColor(color) {
+    this.hoverColor.set(color);
+    if (!this.hasExplicitProgressColor) {
+      this.progressColor.set(color);
+      if (this.ringMaterial) {
+        this.ringMaterial.uniforms.uColor.value.copy(this.progressColor);
+      }
+    }
+    return this;
+  }
+  setProgressColor(color) {
+    this.hasExplicitProgressColor = true;
+    this.progressColor.set(color);
+    if (this.ringMaterial) {
+      this.ringMaterial.uniforms.uColor.value.copy(this.progressColor);
+    }
+    return this;
+  }
+  setHoverScale(scale) {
+    this.hoverScale = scale;
+    return this;
+  }
+  setDistance(distance) {
+    this.distance = distance;
+    return this;
+  }
+  updateVisual(ray, camera, hit, isHovered, dwellProgress) {
+    if (this.disposed) {
+      return;
+    }
+    if (hit) {
+      const targetDistance = hit.distance > this.surfaceOffset ? hit.distance - this.surfaceOffset : Math.max(0.05, hit.distance * 0.5);
+      this.targetPosition.copy(ray.origin).addScaledVector(ray.direction, targetDistance);
+    } else {
+      this.targetPosition.copy(ray.origin).addScaledVector(ray.direction, this.distance);
+    }
+    this.position.copy(this.targetPosition);
+    this.quaternion.copy(camera.quaternion);
+    const scaleMultiplier = isHovered ? this.hoverScale : 1;
+    if (this.customMesh) {
+      this.customMesh.scale.copy(this.baseScale).multiplyScalar(scaleMultiplier);
+      return;
+    }
+    if (this.contentGroup) {
+      this.contentGroup.scale.setScalar(scaleMultiplier);
+    }
+    if (this.dotMaterial) {
+      this.dotMaterial.color.copy(isHovered ? this.hoverColor : this.idleColor);
+    }
+    if (this.ringMesh && this.ringMaterial) {
+      const showRing = isHovered && dwellProgress > 0;
+      this.ringMesh.visible = showRing;
+      this.ringMaterial.uniforms.uProgress.value = showRing ? Math.min(1, Math.max(0, dwellProgress)) : 0;
+    }
+  }
+  dispose() {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+    if (this.customMesh) {
+      this.remove(this.customMesh);
+      this.customMesh = null;
+    }
+    if (this.dotGeometry) {
+      this.dotGeometry.dispose();
+      this.dotGeometry = null;
+    }
+    if (this.dotMaterial) {
+      this.dotMaterial.dispose();
+      this.dotMaterial = null;
+    }
+    if (this.ringGeometry) {
+      this.ringGeometry.dispose();
+      this.ringGeometry = null;
+    }
+    if (this.ringMaterial) {
+      this.ringMaterial.dispose();
+      this.ringMaterial = null;
+    }
+    if (this.contentGroup) {
+      this.remove(this.contentGroup);
+      this.contentGroup = null;
+    }
+    this.ringMesh = null;
+  }
+}
+class GazePointer {
+  constructor(options) {
+    __publicField(this, "reticle");
+    __publicField(this, "ray", new Ray());
+    __publicField(this, "origin", new Vector3());
+    __publicField(this, "direction", new Vector3());
+    __publicField(this, "camera");
+    __publicField(this, "interaction");
+    __publicField(this, "domElement");
+    __publicField(this, "xrSession", null);
+    __publicField(this, "dwellTime");
+    __publicField(this, "_enabled");
+    __publicField(this, "reticleVisibleBeforeDisable");
+    __publicField(this, "domListenersAttached", false);
+    __publicField(this, "manualSelecting", false);
+    __publicField(this, "pointerSelecting", false);
+    __publicField(this, "xrSelecting", false);
+    __publicField(this, "dwellNode", null);
+    __publicField(this, "dwellElapsed", 0);
+    __publicField(this, "_dwellProgress", 0);
+    __publicField(this, "dwellFired", false);
+    __publicField(this, "lastTimestamp", null);
+    __publicField(this, "lastHit", null);
+    __publicField(this, "disposed", false);
+    __publicField(this, "onPointerDown", () => {
+      this.pointerSelecting = true;
+    });
+    __publicField(this, "onPointerUp", () => {
+      this.pointerSelecting = false;
+    });
+    __publicField(this, "onXRSelectStart", () => {
+      this.xrSelecting = true;
+    });
+    __publicField(this, "onXRSelectEnd", () => {
+      this.xrSelecting = false;
+    });
+    var _a;
+    this.camera = options.camera;
+    this.interaction = options.interaction;
+    this.domElement = options.domElement ?? null;
+    this.dwellTime = options.dwellTime && options.dwellTime > 0 ? options.dwellTime : 0;
+    this._enabled = options.enabled ?? true;
+    this.reticle = options.reticle === false ? null : new GazeReticle(options.reticle);
+    this.reticleVisibleBeforeDisable = ((_a = this.reticle) == null ? void 0 : _a.visible) ?? true;
+    if (!this._enabled && this.reticle) {
+      this.reticle.visible = false;
+    }
+    if (this.domElement) {
+      this.attachDomListeners();
+    }
+    if (options.xrSession) {
+      this.setXRSession(options.xrSession);
+    }
+  }
+  get dwellProgress() {
+    return this._dwellProgress;
+  }
+  get enabled() {
+    return this._enabled;
+  }
+  get isSelecting() {
+    return this.manualSelecting || this.pointerSelecting || this.xrSelecting;
+  }
+  setCamera(camera) {
+    this.camera = camera;
+    return this;
+  }
+  setEnabled(enabled) {
+    if (this._enabled === enabled) {
+      return this;
+    }
+    this._enabled = enabled;
+    if (!enabled) {
+      if (this.reticle) {
+        this.reticleVisibleBeforeDisable = this.reticle.visible;
+        this.reticle.visible = false;
+      }
+      this.resetDwell();
+      this.manualSelecting = false;
+      this.pointerSelecting = false;
+      this.xrSelecting = false;
+      this.lastHit = null;
+      this.lastTimestamp = null;
+    } else if (this.reticle) {
+      this.reticle.visible = this.reticleVisibleBeforeDisable;
+    }
+    return this;
+  }
+  setDwellTime(seconds) {
+    this.dwellTime = seconds && seconds > 0 ? seconds : 0;
+    if (this.dwellTime === 0) {
+      this.resetDwell();
+    }
+    return this;
+  }
+  setSelecting(isSelecting) {
+    this.manualSelecting = isSelecting;
+    return this;
+  }
+  trigger() {
+    if (this.disposed || !this._enabled || !this.interaction || !this.lastHit) {
+      return;
+    }
+    this.dwellElapsed = 0;
+    this._dwellProgress = 0;
+    this.dwellFired = true;
+    this.interaction.updateFromRay(this.ray, true);
+    this.interaction.updateFromRay(this.ray, false);
+  }
+  setXRSession(session) {
+    if (this.xrSession === session) {
+      return this;
+    }
+    if (this.xrSession) {
+      this.xrSession.removeEventListener("selectstart", this.onXRSelectStart);
+      this.xrSession.removeEventListener("selectend", this.onXRSelectEnd);
+      this.xrSession = null;
+    }
+    this.xrSelecting = false;
+    if (session && !this.disposed) {
+      this.xrSession = session;
+      session.addEventListener("selectstart", this.onXRSelectStart);
+      session.addEventListener("selectend", this.onXRSelectEnd);
+    }
+    return this;
+  }
+  attachDomListeners() {
+    if (!this.domElement || this.domListenersAttached || this.disposed) {
+      return;
+    }
+    this.domElement.addEventListener("pointerdown", this.onPointerDown);
+    this.domElement.addEventListener("pointerup", this.onPointerUp);
+    this.domElement.addEventListener("pointercancel", this.onPointerUp);
+    this.domElement.addEventListener("pointerleave", this.onPointerUp);
+    this.domListenersAttached = true;
+  }
+  detachDomListeners() {
+    if (!this.domElement || !this.domListenersAttached) {
+      return;
+    }
+    this.domElement.removeEventListener("pointerdown", this.onPointerDown);
+    this.domElement.removeEventListener("pointerup", this.onPointerUp);
+    this.domElement.removeEventListener("pointercancel", this.onPointerUp);
+    this.domElement.removeEventListener("pointerleave", this.onPointerUp);
+    this.domListenersAttached = false;
+  }
+  update(deltaSeconds) {
+    if (this.disposed || !this._enabled || !this.camera || !this.interaction) {
+      return null;
+    }
+    const dt = this.resolveDeltaSeconds(deltaSeconds);
+    this.camera.getWorldPosition(this.origin);
+    this.camera.getWorldDirection(this.direction);
+    this.ray.set(this.origin, this.direction);
+    const selecting = this.isSelecting;
+    const hit = this.interaction.updateFromRay(this.ray, selecting);
+    this.lastHit = hit;
+    this.updateDwell(hit, selecting, dt);
+    if (this.reticle) {
+      this.reticle.updateVisual(
+        this.ray,
+        this.camera,
+        hit,
+        hit !== null,
+        this._dwellProgress
+      );
+    }
+    return hit;
+  }
+  dispose() {
+    var _a;
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+    this.detachDomListeners();
+    this.setXRSession(null);
+    (_a = this.reticle) == null ? void 0 : _a.dispose();
+    this.resetDwell();
+    this.manualSelecting = false;
+    this.pointerSelecting = false;
+    this.xrSelecting = false;
+    this.lastHit = null;
+    this.lastTimestamp = null;
+    this.camera = null;
+    this.interaction = null;
+    this.domElement = null;
+  }
+  resolveDeltaSeconds(deltaSeconds) {
+    if (deltaSeconds !== void 0 && Number.isFinite(deltaSeconds)) {
+      this.lastTimestamp = null;
+      return Math.max(0, deltaSeconds);
+    }
+    const now = typeof performance !== "undefined" ? performance.now() : 0;
+    const dt = this.lastTimestamp === null ? 0 : Math.min(0.1, Math.max(0, (now - this.lastTimestamp) / 1e3));
+    this.lastTimestamp = now;
+    return dt;
+  }
+  updateDwell(hit, isSelecting, dt) {
+    if (this.dwellTime <= 0 || !hit) {
+      this.resetDwell();
+      return;
+    }
+    if (hit.node !== this.dwellNode) {
+      this.dwellNode = hit.node;
+      this.dwellElapsed = 0;
+      this._dwellProgress = 0;
+      this.dwellFired = false;
+    }
+    if (isSelecting) {
+      this.dwellElapsed = 0;
+      this._dwellProgress = 0;
+      this.dwellFired = true;
+      return;
+    }
+    if (this.dwellFired) {
+      this._dwellProgress = 0;
+      return;
+    }
+    this.dwellElapsed = Math.min(this.dwellElapsed + dt, this.dwellTime);
+    this._dwellProgress = this.dwellElapsed / this.dwellTime;
+    if (this.dwellElapsed >= this.dwellTime && this.interaction) {
+      this.dwellFired = true;
+      this._dwellProgress = 0;
+      this.interaction.updateFromRay(this.ray, true);
+      this.interaction.updateFromRay(this.ray, false);
+    }
+  }
+  resetDwell() {
+    this.dwellNode = null;
+    this.dwellElapsed = 0;
+    this._dwellProgress = 0;
+    this.dwellFired = false;
+  }
+}
 function isVisibleInHierarchy(node) {
   let current = node;
   while (current) {
@@ -277,6 +717,8 @@ const ThreeVRUI = {
   ContentDirection,
   DirtyFlag,
   Easings,
+  GazePointer,
+  GazeReticle,
   InteractionManager,
   TransitionController,
   UIContext,
@@ -301,6 +743,8 @@ export {
   FontLibrary,
   z as FontRegistry,
   G as Frame,
+  GazePointer,
+  GazeReticle,
   InlineBlock,
   InteractionManager,
   JustifyContent,

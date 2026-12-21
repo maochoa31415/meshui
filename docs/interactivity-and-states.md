@@ -153,6 +153,97 @@ renderer.setAnimationLoop(() => {
 
 ---
 
+## Gaze Pointer & Reticle (`GazePointer` / `GazeReticle`)
+
+`GazePointer` projects a ray from the center of the camera and feeds it into `InteractionManager.updateFromRay(...)`. It is designed for mobile/Cardboard VR headsets with a capacitive button, WebXR `viewer` sessions without 6DoF controllers, and hands-free dwell interaction.
+
+### Basic Setup (Cardboard / Capacitive Button + Optional Dwell)
+
+```typescript
+import * as THREE from 'three'
+import { GazePointer, InteractionManager, update } from 'three-vr-ui'
+
+const interaction = new InteractionManager({
+  camera,
+  occluders: [roomMesh],
+})
+
+interaction.add(button, {
+  onHover: () => console.log('gaze hover'),
+  onClick: () => console.log('gaze click'),
+})
+
+const gaze = new GazePointer({
+  camera,
+  interaction,
+  domElement: renderer.domElement, // Listens to pointerdown/pointerup/pointercancel/pointerleave
+  dwellTime: 1.5, // Optional: auto-click after 1.5s of sustained gaze
+  reticle: {
+    color: 0xffffff,
+    hoverColor: 0x38bdf8,
+    hoverScale: 1.25, // Subtle enlargement on hover (use 1 to disable)
+    radius: 0.015,
+    distance: 2,
+  },
+})
+
+if (gaze.reticle) {
+  scene.add(gaze.reticle)
+}
+
+renderer.setAnimationLoop(() => {
+  update()
+  gaze.update()
+  renderer.render(scene, camera)
+})
+```
+
+### WebXR `XRSession` Input
+
+For WebXR sessions that emit `selectstart` / `selectend` (for example, screen-touch `viewer` sessions):
+
+```typescript
+renderer.xr.addEventListener('sessionstart', () => {
+  gaze.setXRSession(renderer.xr.getSession())
+})
+
+renderer.xr.addEventListener('sessionend', () => {
+  gaze.setXRSession(null)
+})
+```
+
+You can also trigger selection manually with `gaze.setSelecting(true/false)` or fire a single immediate click pulse on the hovered target with `gaze.trigger()`.
+
+### Custom Textured Reticle Mesh
+
+Pass any `THREE.Object3D` (mesh, sprite, or group with textures/custom materials) via `reticleMesh`. `GazeReticle` positions it along the gaze ray, billboards it toward the camera, and multiplies its initial scale by `hoverScale` when hovering (set `hoverScale: 1` to keep its scale fixed):
+
+```typescript
+const texture = new THREE.TextureLoader().load('/reticle.png')
+const customReticle = new THREE.Sprite(
+  new THREE.SpriteMaterial({ map: texture, depthTest: false }),
+)
+customReticle.scale.set(0.06, 0.06, 1)
+
+const gaze = new GazePointer({
+  camera,
+  interaction,
+  domElement: renderer.domElement,
+  reticle: {
+    reticleMesh: customReticle,
+    hoverScale: 1.2,
+  },
+})
+```
+
+> `gaze.dispose()` removes DOM/XR listeners and disposes built-in reticle geometries/materials, but never disposes a user-provided `reticleMesh`, `camera`, or `InteractionManager`.
+
+### Headless Mode
+
+Set `reticle: false` to use gaze raycasting and dwell logic without creating any 3D reticle (`gaze.reticle === null`), reading `gaze.dwellProgress` (`0..1`) to drive your own UI.
+
+---
+
 ## Virtual `Keyboard` (`three-vr-ui/keyboard`)
 
 The virtual keyboard is exported from the tree-shakeable subpath `'three-vr-ui/keyboard'` and includes built-in layouts for `eng`, `fr`, `de`, `es`, `el`, `nord`, and `ru`:

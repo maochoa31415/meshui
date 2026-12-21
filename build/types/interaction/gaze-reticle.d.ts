@@ -1,0 +1,31 @@
+import { type Camera, type ColorRepresentation, Group, type Ray } from 'three';
+import type { Disposable } from '../core/types';
+import type { GazeReticleOptions, InteractionHit } from './types';
+export declare class GazeReticle extends Group implements Disposable {
+    readonly usesCustomMesh: boolean;
+    private readonly idleColor;
+    private readonly hoverColor;
+    private readonly progressColor;
+    private readonly targetPosition;
+    private readonly baseScale;
+    private hasExplicitProgressColor;
+    private hoverScale;
+    private distance;
+    private surfaceOffset;
+    private disposed;
+    private customMesh;
+    private contentGroup;
+    private dotGeometry;
+    private dotMaterial;
+    private ringGeometry;
+    private ringMaterial;
+    private ringMesh;
+    constructor(options?: GazeReticleOptions);
+    setColor(color: ColorRepresentation): this;
+    setHoverColor(color: ColorRepresentation): this;
+    setProgressColor(color: ColorRepresentation): this;
+    setHoverScale(scale: number): this;
+    setDistance(distance: number): this;
+    updateVisual(ray: Ray, camera: Camera, hit: InteractionHit | null, isHovered: boolean, dwellProgress: number): void;
+    dispose(): void;
+}

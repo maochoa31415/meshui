@@ -16,6 +16,8 @@ import ThreeVRUI, {
   Block as VRBlock,
   Easings as VREasings,
   FontLibrary as VRFontLibrary,
+  GazePointer as VRGazePointer,
+  GazeReticle as VRGazeReticle,
   InlineBlock as VRInlineBlock,
   InteractionManager as VRInteractionManager,
   Keyboard as VRKeyboard,
@@ -50,6 +52,12 @@ describe('three-vr-ui and three-mesh-ui public exports', () => {
     expect(VRFontLibrary).toBe(FontLibrary)
     expect(vrUpdate).toBe(update)
     expect(VRInteractionManager).toBeTypeOf('function')
+    expect(VRGazePointer).toBeTypeOf('function')
+    expect(VRGazeReticle).toBeTypeOf('function')
+    expect(ThreeVRUI.GazePointer).toBe(VRGazePointer)
+    expect(ThreeVRUI.GazeReticle).toBe(VRGazeReticle)
+    expect(ThreeMeshUI.GazePointer).toBe(VRGazePointer)
+    expect(ThreeMeshUI.GazeReticle).toBe(VRGazeReticle)
     expect(VREasings.easeOutCubic).toBeTypeOf('function')
     expect(ThreeMeshUI.Block).toBe(Block)
     expect(ThreeMeshUI.Text).toBe(Text)
