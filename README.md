@@ -106,6 +106,15 @@ renderer.setAnimationLoop(() => {
 
 ---
 
+## For AI Agents
+
+This package ships agent-ready documentation directly inside the repo and npm tarball:
+
+- [`llms.txt`](./llms.txt) — Concise package overview, API rules, and absolute GitHub doc links.
+- [`skills/three-vr-ui/SKILL.md`](./skills/three-vr-ui/SKILL.md) — Canonical recipes and pitfalls following the current `three-vr-ui` architecture.
+
+---
+
 ## Development
 
 ```bash

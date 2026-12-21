@@ -15,6 +15,14 @@ const EXPECTED_DOCS = [
   'migrating-from-three-mesh-ui.md',
 ]
 
+const EXPECTED_AGENT_FILES = [
+  'llms.txt',
+  'AGENTS.md',
+  'skills/three-vr-ui/SKILL.md',
+]
+
+const RELATIVE_DOCS_LINK_REGEX = /\]\(\s*(?:\.\.?\/)?docs\//
+
 const MARKDOWN_LINK_REGEX = /\[[^\]]+\]\(([^)]+)\)/g
 
 describe('Documentation suite integrity', () => {
@@ -36,9 +44,27 @@ describe('Documentation suite integrity', () => {
     }
   })
 
+  it('contains non-empty AI agent files and keeps llms.txt free of relative docs links', () => {
+    for (const relPath of EXPECTED_AGENT_FILES) {
+      const fullPath = path.join(repoRoot, relPath)
+
+      expect(fs.existsSync(fullPath), `Missing ${relPath}`).toBe(true)
+      expect(fs.readFileSync(fullPath, 'utf8').trim().length).toBeGreaterThan(0)
+    }
+
+    const llmsContent = fs.readFileSync(path.join(repoRoot, 'llms.txt'), 'utf8')
+
+    expect(
+      RELATIVE_DOCS_LINK_REGEX.test(llmsContent),
+      'llms.txt must use absolute GitHub URLs for docs/ links so they work inside node_modules',
+    ).toBe(false)
+  })
+
   it('resolves every relative markdown link in README.md and docs/*.md', () => {
     const filesToCheck = [
       path.join(repoRoot, 'README.md'),
+      path.join(repoRoot, 'AGENTS.md'),
+      path.join(repoRoot, 'skills/three-vr-ui/SKILL.md'),
       ...EXPECTED_DOCS.map((fileName) => path.join(docsDir, fileName)),
     ]
 
