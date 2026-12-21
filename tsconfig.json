@@ -18,7 +18,9 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"],
-      "three-mesh-ui": ["./src/three-mesh-ui.ts"],
+      "three-vr-ui": ["./src/three-vr-ui.ts"],
+      "three-vr-ui/keyboard": ["./src/keyboard/index.ts"],
+      "three-mesh-ui": ["./src/three-vr-ui.ts"],
       "three-mesh-ui/keyboard": ["./src/keyboard/index.ts"]
     }
   },

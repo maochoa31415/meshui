@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config'
 import { examplesPagesPlugin } from './config/vite-plugin-examples'
 import packageJson from './package.json'
 
-const tsEntry = fileURLToPath(new URL('./src/three-mesh-ui.ts', import.meta.url))
+const tsEntry = fileURLToPath(new URL('./src/three-vr-ui.ts', import.meta.url))
 const jsEntry = fileURLToPath(new URL('./src/three-mesh-ui.js', import.meta.url))
 const libEntry = fs.existsSync(tsEntry) ? tsEntry : jsEntry
 
@@ -17,6 +17,10 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      'three-vr-ui/keyboard': fileURLToPath(
+        new URL('./src/keyboard/index.ts', import.meta.url),
+      ),
+      'three-vr-ui': libEntry,
       'three-mesh-ui/keyboard': fileURLToPath(
         new URL('./src/keyboard/index.ts', import.meta.url),
       ),

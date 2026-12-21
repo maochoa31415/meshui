@@ -24,4 +24,6 @@ export const EXAMPLES_PAGES: readonly ExamplePage[] = [
   ['content_direction', '.contentDirection'],
   ['justify_content', '.justifyContent'],
   ['align_items', '.alignItems'],
+  ['full_showcase', 'full showcase'],
+  ['gaze_pointer', 'gaze pointer'],
 ]

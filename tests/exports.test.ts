@@ -12,8 +12,23 @@ import ThreeMeshUI, {
   Whitespace,
   update,
 } from 'three-mesh-ui'
+import ThreeVRUI, {
+  Block as VRBlock,
+  Easings as VREasings,
+  FontLibrary as VRFontLibrary,
+  GazePointer as VRGazePointer,
+  GazeReticle as VRGazeReticle,
+  InlineBlock as VRInlineBlock,
+  InteractionManager as VRInteractionManager,
+  Keyboard as VRKeyboard,
+  Text as VRText,
+  ThreeMeshUI as VRThreeMeshUIAlias,
+  ThreeVRUI as NamedThreeVRUI,
+  update as vrUpdate,
+} from 'three-vr-ui'
+import { Keyboard as SubpathVRKeyboard } from 'three-vr-ui/keyboard'
 
-describe('three-mesh-ui public exports', () => {
+describe('three-vr-ui and three-mesh-ui public exports', () => {
   it('exposes core UI components and update function', () => {
     expect(Block).toBeTypeOf('function')
     expect(Text).toBeTypeOf('function')
@@ -22,9 +37,28 @@ describe('three-mesh-ui public exports', () => {
     expect(update).toBeTypeOf('function')
     expect(FontLibrary).toBeTypeOf('object')
     expect(FontLibrary.addFont).toBeTypeOf('function')
+    expect(FontLibrary.loadFont).toBeTypeOf('function')
   })
 
-  it('matches named exports on the default ThreeMeshUI namespace', () => {
+  it('matches named exports on the default ThreeVRUI and ThreeMeshUI namespaces', () => {
+    expect(ThreeVRUI).toBe(NamedThreeVRUI)
+    expect(ThreeVRUI).toBe(VRThreeMeshUIAlias)
+    expect(ThreeVRUI).toBe(ThreeMeshUI)
+    expect(VRBlock).toBe(Block)
+    expect(VRText).toBe(Text)
+    expect(VRInlineBlock).toBe(InlineBlock)
+    expect(VRKeyboard).toBe(Keyboard)
+    expect(SubpathVRKeyboard).toBe(Keyboard)
+    expect(VRFontLibrary).toBe(FontLibrary)
+    expect(vrUpdate).toBe(update)
+    expect(VRInteractionManager).toBeTypeOf('function')
+    expect(VRGazePointer).toBeTypeOf('function')
+    expect(VRGazeReticle).toBeTypeOf('function')
+    expect(ThreeVRUI.GazePointer).toBe(VRGazePointer)
+    expect(ThreeVRUI.GazeReticle).toBe(VRGazeReticle)
+    expect(ThreeMeshUI.GazePointer).toBe(VRGazePointer)
+    expect(ThreeMeshUI.GazeReticle).toBe(VRGazeReticle)
+    expect(VREasings.easeOutCubic).toBeTypeOf('function')
     expect(ThreeMeshUI.Block).toBe(Block)
     expect(ThreeMeshUI.Text).toBe(Text)
     expect(ThreeMeshUI.InlineBlock).toBe(InlineBlock)

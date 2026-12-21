@@ -17,7 +17,7 @@ export default defineConfig({
     minify: 'terser',
     lib: {
       entry: {
-        'three-mesh-ui': path.resolve(rootDir, 'src/three-mesh-ui.ts'),
+        'three-vr-ui': path.resolve(rootDir, 'src/three-vr-ui.ts'),
         keyboard: path.resolve(rootDir, 'src/keyboard/index.ts'),
       },
       formats: ['es'],
