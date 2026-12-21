@@ -1,99 +1,131 @@
-# GEMINI.md — Code Style Guide
+# GEMINI.md — Project Guide & Code Style
 
-## General Code Style Rules
+Project instructions and conventions for **`three-vr-ui`** (with
+`three-mesh-ui` compatibility alias).
 
-All AI agents must respect the strict style guide enforced in the project:
+## Commands
 
-- **Indentation**: Exactly 2 spaces. Never use tabs.
-- **Semicolons**: Never write trailing semicolons in JS/TS.
-- **Quotes**: Single quotes (`'`) for string literals in JS/TS/CSS. Double quotes (`"`) only in HTML attributes or JSON.
-- **Control Structures**: Always wrap control structures (`if`, `for`, `switch`, etc.) in braces `{}`. No single-line shorthand statement structures.
-- **Vertical Spacing**: Ensure there is one empty line before and after control structures and variable declaration blocks (`const`, `let`, `var`).
-- **Inline Objects**: Always add whitespace padding inside inline object declarations, e.g., `{ key: 'value' }`.
-- **Parentheses Spacing**: Never add spaces inside parentheses in functions, control structures (`if`, `for`, `while`, `switch`), class methods/constructors, or calls, e.g., `(param)` instead of `( param )`.
-- **Brackets Spacing**: Never add spaces inside square brackets for arrays or computed property access, e.g., `[1]`, `[1, 2]`, `arr[0]` instead of `[ 1 ]` or `arr[ 0 ]`.
-- **Blocks & Keywords Spacing**: Always add a space before block opening braces (`{`) and around keywords (`if (`, `else {`, `for (`, `while (`, `switch (`, `function fn() {`, `class Foo {`).
-- **End of File**: All files must end with exactly one blank line.
-- **Max column**: The code must be kept within 80 columns (`@stylistic/max-len: 80`).
+Run from `meshui/`:
 
-### Code Style and Formatting Conventions
+| Command | Purpose |
+| --- | --- |
+| `pnpm dev` | Start Vite dev server for examples |
+| `pnpm typecheck` | Run strict TypeScript check (`tsc --noEmit`) |
+| `pnpm lint` | Run ESLint across the repository |
+| `pnpm lint:fix` | Auto-fix fixable ESLint issues |
+| `pnpm test` | Run Vitest unit tests (`vitest run`) |
+| `pnpm build` | Typecheck + build library (`build/`) + `.d.ts` |
+| `pnpm build-site` | Typecheck + build examples site (`dist/`) |
+| `npm pack --dry-run` | Inspect files included in the npm tarball |
 
-This section governs the visual styling, formatting, and structural constraints of all code files in the project. AI assistants must adhere strictly to these rules when creating or editing files.
+## Architecture Map
 
-#### Formatting Rules
+- `src/core/` — `UIContext`, `UpdateScheduler`, `FontRegistry`, `StyleStore`,
+  `StateController`, `TransitionController`, `PROPERTY_REGISTRY`, `DirtyFlag`.
+- `src/components/` — `UINode`, `Block`, `InlineBlock`, `Text`.
+- `src/layout/` — Box/inline layout, spacing, alignment, whitespace.
+- `src/rendering/` — `Frame` (shared geometry), `MaterialController`,
+  `ClippingController`, shaders, `TextRendererRegistry`, `MSDFTextRenderer`.
+- `src/interaction/` — `InteractionManager`, `GazePointer`, `GazeReticle`.
+- `src/keyboard/` — Virtual `Keyboard`, `KeymapRegistry`, built-in keymaps
+  (tree-shakeable subpath `three-vr-ui/keyboard`).
+- `src/three-vr-ui.ts` — Main public entry point (`ThreeVRUI`).
+- `src/three-mesh-ui.ts` — Compatibility re-export of `./three-vr-ui`.
+- `config/` — Vite library build config and examples catalog/plugin.
+- `examples/` — Interactive demos (registered in `config/examples-pages.ts`).
+- `tests/` — Vitest + jsdom test suite (`*.test.ts`).
+- `docs/` — User and API documentation guides.
 
-1. **Indentation**:
-   - Use exactly **2 spaces** for indentation. Never use tabs.
-   - This applies to all code blocks in all file types (`.ts`, `.js`, `.html`, `.css`, `.scss`, `.json`, `.md`, `.mjs`, `.cjs`).
+## Technical Invariants
 
-2. **Semicolons**:
-   - **Never** use semicolons (`;`) at the end of statements in JavaScript and TypeScript, unless they are syntax-critical.
+- **Zero per-frame allocations:** In hot loops (`update()`, raycasting,
+  `GazeReticle.updateVisual()`), reuse pre-allocated `Vector2`, `Vector3`,
+  `Ray`, and `Color` instances.
+- **Resource ownership (`Disposable`):** `dispose()` must be idempotent and
+  must **never** dispose shared or caller-owned resources (shared `Frame`
+  geometry, user `reticleMesh`, `camera`, `InteractionManager`).
+- **Public exports:** Export every new public API from `src/three-vr-ui.ts`
+  (both named exports and the `ThreeVRUI` object). `src/three-mesh-ui.ts`
+  re-exports everything automatically.
+- **`DirtyFlag` separation:** Keep `Visual`, `Layout`, and `Parse` updates
+  separate. State transitions only interpolate `DirtyFlag.Visual` properties.
 
-3. **Quotes**:
-   - Use single quotes (`'`) for string literals in JavaScript, TypeScript, and CSS/SCSS, unless double quotes are required (e.g., in JSON or HTML attribute values).
+## Testing & Documentation Sync
 
-4. **Braces for Control Structures**:
-   - All control structures (such as `if`, `else`, `for`, `while`, `switch`) **must** use block braces `{}`.
-   - Single-line control statements without braces are strictly prohibited.
-   - Example:
+- When adding or removing a demo in `config/examples-pages.ts`, update
+  `tests/vite-examples-plugin.test.ts`.
+- When changing the public API, update `docs/api-reference.md`, the relevant
+  guide in `docs/`, and `tests/exports.test.ts`.
+- Keep all relative markdown links valid (`tests/docs-integrity.test.ts`).
+- Before finishing code changes, run `pnpm test`, `pnpm typecheck`,
+  `pnpm lint`, and `pnpm build` when library code changes.
 
-     ```typescript
-     // Correct
-     if (condition) {
-       doSomething()
-     }
+## Code Style & Formatting Rules
 
-     // Incorrect
-     if (condition) doSomething()
-     ```
+All AI agents must follow these rules when creating or editing files:
 
-5. **Spacing Around Control Structures and Variables**:
-   - Always leave **one empty line before and after** each control structure (`if`, `for`, `while`, `switch`, etc.) and variable declaration block (`const`, `let`, `var`).
-   - Example:
+1. **Indentation:** Exactly **2 spaces**. Never use tabs.
+2. **Semicolons:** Never use trailing semicolons in JS/TS unless
+   syntax-critical.
+3. **Quotes:** Single quotes (`'`) in JS/TS/CSS. Double quotes (`"`) only
+   where required (JSON, HTML attributes).
+4. **Control Structures:** Always wrap `if`, `else`, `for`, `while`, `switch`
+   in braces `{}`. No single-line shorthand statements.
 
-     ```typescript
-     const stepX = toPixels(cellWidth.value, unit)
+   ```typescript
+   // Correct
+   if (condition) {
+     doSomething()
+   }
 
-     if (gridType.value === GRID_TYPE_SQUARE) {
-       stepY = stepX
-     }
+   // Incorrect
+   if (condition) doSomething()
+   ```
 
-     const freq = Number(masterLinesEach.value)
-     ```
+5. **Vertical Spacing:** One empty line before and after control structures
+   and variable declaration blocks (`const`, `let`, `var`).
 
-6. **Object Literal Spacing**:
-   - Always leave blank spaces inside the braces for inline object declarations.
-   - Example:
+   ```typescript
+   const stepX = toPixels(cellWidth.value, unit)
 
-     ```typescript
-     // Correct
-     const options = { some: 'thing' }
+   if (gridType.value === GRID_TYPE_SQUARE) {
+     stepY = stepX
+   }
 
-     // Incorrect
-     const options = {some:'thing'}
-     ```
+   const freq = Number(masterLinesEach.value)
+   ```
 
-7. **End of File**:
-   - Every file must end with exactly **one trailing empty line**.
+6. **Inline Object Spacing:** Add spaces inside braces: `{ key: 'value' }`.
+7. **Parentheses & Brackets:** No spaces inside `()` or `[]`:
+   `(param)`, `[1, 2]`, `arr[0]`.
+8. **Keywords & Blocks Spacing:** Space before `{` and around keywords:
+   `if (`, `else {`, `for (`, `while (`, `switch (`, `function fn() {`,
+   `class Foo {`.
+9. **Function Parameters:** For functions with more than 2 parameters, accept
+   an options object:
 
-8. **Function Parameters**:
-   - For functions with more than 2 params, set an object as params:
+   ```javascript
+   // Correct
+   function getData({ data, pagination, meta }) {}
 
-     ```javascript
-     // Correct
-     function getData({ data, pagination, meta }) {}
+   // Incorrect
+   function getData(data, pagination, meta) {}
+   ```
 
-     // Incorrect
-     function getData(data, pagination, meta) {}
-     ```
+10. **Max Column Width:** Keep lines within **80 columns**
+    (`@stylistic/max-len: 80`).
+11. **End of File:** Every file must end with exactly one trailing newline.
 
-9. **Max Column Width (80 columns)**:
-   - All lines of code, templates, and styles must be kept within **80 columns** (`@stylistic/max-len: 80`).
+## Versioning (SemVer) & npm Publishing
 
-10. **Protocolo y Convenciones de Versionado (SemVer)**:
-    - La versión se gestiona centralizada en `package.json` (`"version": "X.Y.Z"`).
-    - Criterios para incremento de versiones mediante `pnpm`:
-      - `pnpm version patch --no-git-tag-version`: Para **corrección de errores (bugfixes)**, parches de dependencias o refactorizaciones internas que no añaden nuevas funciones. (Ej: `0.1.0` ➔ `0.1.1`).
-      - `pnpm version minor --no-git-tag-version`: Para **nuevas características o módulos funcionales** retrocompatibles. (Ej: `0.1.0` ➔ `0.2.0`).
-      - `pnpm version major --no-git-tag-version`: Reservado para **lanzamiento inicial v1.0.0, cambios de arquitectura incompatibles** o reescrituras mayores.
-    - **IMPORTANTE:** Siempre usar la bandera `--no-git-tag-version` (o modificar directamente `package.json`) para evitar que `npm`/`pnpm` intente ejecutar commits o tags de git automáticamente, cumpliendo la regla de no realizar commits no solicitados.
+- Version lives in `package.json` (`"version": "X.Y.Z"`).
+- Always use `--no-git-tag-version` to prevent automatic git commits or tags:
+  - `pnpm version patch --no-git-tag-version`: bug fixes, dependency patches,
+    internal refactors (`0.1.0` -> `0.1.1`).
+  - `pnpm version minor --no-git-tag-version`: backwards-compatible features
+    (`0.1.0` -> `0.2.0`).
+  - `pnpm version major --no-git-tag-version`: breaking changes or `1.0.0`.
+- `prepublishOnly` automatically runs `pnpm build` before `npm publish`.
+- `files` in `package.json` restricts the published tarball to `build/`,
+  `src/`, `LICENSE`, and `README.md` (never `examples/`, `tests/`, or `docs/`).
+- Standard release check: `pnpm test && npm pack --dry-run && npm publish`.
