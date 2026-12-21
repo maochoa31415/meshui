@@ -55,7 +55,8 @@ Run from `meshui/`:
 - When adding or removing a demo in `config/examples-pages.ts`, update
   `tests/vite-examples-plugin.test.ts`.
 - When changing the public API, update `docs/api-reference.md`, the relevant
-  guide in `docs/`, and `tests/exports.test.ts`.
+  guide in `docs/`, `llms.txt` (absolute GitHub URLs only),
+  `skills/three-vr-ui/SKILL.md`, and `tests/exports.test.ts`.
 - Keep all relative markdown links valid (`tests/docs-integrity.test.ts`).
 - Before finishing code changes, run `pnpm test`, `pnpm typecheck`,
   `pnpm lint`, and `pnpm build` when library code changes.
