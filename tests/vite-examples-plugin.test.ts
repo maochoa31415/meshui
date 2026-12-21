@@ -11,8 +11,8 @@ import {
 const repoRoot = path.resolve(import.meta.dirname, '..')
 
 describe('Vite examples pages catalog and plugin', () => {
-  it('references existing example entrypoints on disk for all 23 demos', () => {
-    expect(EXAMPLES_PAGES.length).toBe(23)
+  it('references existing example entrypoints on disk for all 25 demos', () => {
+    expect(EXAMPLES_PAGES.length).toBe(25)
 
     for (const [id, title] of EXAMPLES_PAGES) {
       const scriptPath = path.resolve(repoRoot, 'examples', `${id}.js`)
