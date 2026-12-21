@@ -212,7 +212,7 @@
           <h1>three-mesh-ui</h1>
           <a
             id="github-link-menu"
-            href="https://github.com/felixmariotto/three-mesh-ui"
+            href="https://github.com/maochoa31415/meshui"
             target="_blank"
           >
             <img
@@ -283,7 +283,7 @@
 
       function selectView(listItem) {
         iframe.src = `./${listItem.title}.html`
-        link.href = `https://github.com/felixmariotto/three-mesh-ui/blob/master/examples/${listItem.title}.js`
+        link.href = `https://github.com/maochoa31415/meshui/blob/master/examples/${listItem.title}.js`
         window.location.hash = listItem.title
 
         document.querySelectorAll('li').forEach((node) => {
@@ -313,7 +313,7 @@
         const currentHash = window.location.hash.slice(1)
 
         iframe.src = `./${currentHash}.html`
-        link.href = `https://github.com/felixmariotto/three-mesh-ui/blob/master/examples/${currentHash}.js`
+        link.href = `https://github.com/maochoa31415/meshui/blob/master/examples/${currentHash}.js`
       })
     </script>
   </body>
