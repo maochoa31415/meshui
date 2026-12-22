@@ -12,6 +12,8 @@ export declare class UpdateScheduler {
     unregister(node: UpdatableNode): void;
     registerActiveTransition(node: UpdatableNode): void;
     unregisterActiveTransition(node: UpdatableNode): void;
+    hasPendingFlag(nodeId: number, flag: number): boolean;
+    clearPendingFlags(nodeId: number, flags: number): void;
     requestUpdate(params: RequestUpdateParams): void;
     update(deltaSeconds?: number): void;
     get registeredCount(): number;

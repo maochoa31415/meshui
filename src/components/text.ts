@@ -1,5 +1,5 @@
 import type { Mesh } from 'three'
-import { FontKerning } from '../core/constants'
+import { BestFit, FontKerning } from '../core/constants'
 import { LineBreakKind, Whitespace } from '../layout/constants'
 import type { InlineGlyph } from '../layout/types'
 import {
@@ -12,6 +12,8 @@ import { UINode, type UINodeOptions } from './ui-node'
 export interface TextOptions extends UINodeOptions {
   readonly content?: string
 }
+
+const WHITESPACE_CHAR_REGEX = /\s/
 
 export class Text extends UINode {
   override readonly isText = true
@@ -30,6 +32,10 @@ export class Text extends UINode {
   }
 
   parseParams(): void {
+    if (!this.parentUI || this.parentUI.getBestFit() === BestFit.NONE) {
+      this.fitFontSize = undefined
+    }
+
     this.calculateInlines(this.fitFontSize ?? this.getFontSize())
   }
 
@@ -145,22 +151,25 @@ export class Text extends UINode {
     const scaleMult = fontSize / font.json.info.size
     const lineHeight = font.json.common.lineHeight * scaleMult
     const lineBase = font.json.common.base * scaleMult
-    const glyphInfos: InlineGlyph[] = chars.map((glyph) => {
+    const glyphInfos = new Array<InlineGlyph>(chars.length)
+
+    for (let i = 0; i < chars.length; i++) {
+      const glyph = chars[i]
       const dimensions = renderer.measureGlyph({ font, fontSize, glyph })
 
       let lineBreak = null
 
       if (whiteSpace !== Whitespace.NOWRAP) {
-        if (breakChars.includes(glyph) || glyph.match(/\s/g)) {
+        if (breakChars.includes(glyph) || WHITESPACE_CHAR_REGEX.test(glyph)) {
           lineBreak = LineBreakKind.POSSIBLE
         }
       }
 
-      if (glyph.match(/\n/g)) {
+      if (glyph === '\n') {
         lineBreak = newlineBreakability(whiteSpace)
       }
 
-      return {
+      glyphInfos[i] = {
         height: dimensions.height,
         width: dimensions.width,
         anchor: dimensions.anchor,
@@ -174,7 +183,7 @@ export class Text extends UINode {
         lineHeight,
         lineBase,
       }
-    })
+    }
 
     if (this.getFontKerning() !== FontKerning.NONE) {
       for (let i = 1; i < glyphInfos.length; i++) {

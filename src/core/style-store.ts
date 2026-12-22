@@ -22,6 +22,31 @@ export interface StyleApplyParams {
   readonly nodeKind: NodeKindFlags
 }
 
+function areStyleValuesEqual(
+  currentValue: unknown,
+  nextValue: unknown,
+): boolean {
+  if (Object.is(currentValue, nextValue)) {
+    return true
+  }
+
+  if (!Array.isArray(currentValue) || !Array.isArray(nextValue)) {
+    return false
+  }
+
+  if (currentValue.length !== nextValue.length) {
+    return false
+  }
+
+  for (let i = 0; i < currentValue.length; i++) {
+    if (!Object.is(currentValue[i], nextValue[i])) {
+      return false
+    }
+  }
+
+  return true
+}
+
 export class StyleStore {
   private readonly values = new Map<keyof StyleProperties, unknown>()
   private parentStore: StyleStore | null = null
@@ -97,7 +122,7 @@ export class StyleStore {
       const nextValue = input[key]
       const currentValue = this.values.get(key)
 
-      if (currentValue === nextValue) {
+      if (areStyleValuesEqual(currentValue, nextValue)) {
         continue
       }
 
@@ -111,7 +136,10 @@ export class StyleStore {
         propagateLayoutToRoot = true
       }
 
-      if (descriptor.parseOnText && nodeKind.isText) {
+      if (
+        descriptor.parseOnText
+        && (nodeKind.isText || descriptor.inheritable)
+      ) {
         dirtyFlags |= DirtyFlag.Parse
       }
 

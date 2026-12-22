@@ -24,7 +24,6 @@ export declare class Block extends UINode {
     updateLayout(): void;
     updateInner(): void;
     dispose(): void;
-    protected applyPositionFromParent(): void;
     protected computeChildrenPosition(): void;
     protected computeInlinesPosition(): void;
     private toLayoutBoxInputs;

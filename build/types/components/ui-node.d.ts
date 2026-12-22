@@ -4,6 +4,7 @@ import { StyleStore } from '../core/style-store';
 import { TransitionController } from '../core/transition-controller';
 import type { BackgroundGradient, ComponentStateDefinition, Disposable, FontAsset, FontSubscriber, ResolvedSpacing, SpacingValue, StyleInput, StyleProperties, UpdatableNode } from '../core/types';
 import { type UIContext } from '../core/ui-context';
+import type { BoxPosition } from '../layout/types';
 import { ClippingController, type ClippingHostNode } from '../rendering/clipping-controller';
 export interface UINodeOptions extends StyleInput {
     readonly context?: UIContext;
@@ -26,8 +27,11 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     childrenBoxes: UINode[];
     childrenTexts: UINode[];
     childrenInlines: UINode[];
+    childrenPos?: ReadonlyMap<number, BoxPosition>;
     protected resolvedFontAsset: FontAsset | null;
     protected resolvedFontTexture: Texture | null;
+    private readonly resolvedPaddingCache;
+    private readonly resolvedMarginCache;
     private readonly onHierarchyChanged;
     constructor(options?: UINodeOptions);
     get currentState(): string | undefined;
@@ -78,6 +82,7 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     update(updateParsing?: boolean, updateLayout?: boolean, updateInner?: boolean): void;
     add(...objects: Object3D[]): this;
     remove(...objects: Object3D[]): this;
+    protected applyPositionFromParent(): void;
     abstract parseParams(): void;
     abstract updateLayout(): void;
     abstract updateInner(): void;

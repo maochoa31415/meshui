@@ -6,6 +6,7 @@ import ThreeMeshUI, {
   disposeSharedFrameGeometry,
   getSharedFrameGeometry,
   InlineBlock,
+  Keyboard,
   Text,
   type FontJson,
 } from 'three-mesh-ui'
@@ -263,5 +264,316 @@ describe('Block, InlineBlock, Text and layout lifecycle', () => {
     expect(childB.position.x - childA.position.x).toBeCloseTo(0.65)
 
     container.dispose()
+  })
+
+  it('scales small VR buttons with proportional bestFit tolerance and respects horizontal nowrap bounds', () => {
+    const context = createUIContext()
+    const texture = new Texture()
+
+    context.fonts.addFont({
+      name: 'BestFitFont',
+      json: robotoJson as unknown as FontJson,
+      texture,
+    })
+
+    const smallButton = new Block({
+      context,
+      width: 0.6,
+      height: 0.1,
+      padding: 0.01,
+      bestFit: 'grow',
+      fontFamily: 'BestFitFont',
+      fontTexture: texture,
+    })
+    const smallLabel = new Text({
+      context,
+      content: 'OK',
+      fontSize: 0.02,
+    })
+
+    smallButton.add(smallLabel)
+
+    const nowrapPanel = new Block({
+      context,
+      width: 0.35,
+      height: 0.4,
+      padding: 0.02,
+      whiteSpace: 'nowrap',
+      bestFit: 'shrink',
+      fontFamily: 'BestFitFont',
+      fontTexture: texture,
+    })
+    const nowrapLabel = new Text({
+      context,
+      content: 'Horizontal overflow guard',
+      fontSize: 0.08,
+    })
+
+    nowrapPanel.add(nowrapLabel)
+    context.scheduler.update()
+
+    // Small button innerHeight is 0.08 (interLine 0.01 + lineHeight ~0.07)
+    expect(smallLabel.fitFontSize).toBeDefined()
+    expect(smallLabel.fitFontSize!).toBeGreaterThan(0.038)
+    expect(smallButton.lines!.height).toBeGreaterThan(0.078)
+    expect(smallButton.lines!.height).toBeLessThanOrEqual(0.08)
+
+    // Nowrap panel innerWidth is 0.31 => must shrink horizontally to fit
+    expect(nowrapLabel.fitFontSize).toBeDefined()
+    expect(nowrapLabel.fitFontSize!).toBeLessThan(0.08)
+    expect(nowrapPanel.lines!.width).toBeLessThanOrEqual(0.31)
+
+    // Disabling bestFit restores base fontSize metrics cleanly
+    nowrapPanel.set({ bestFit: 'none' })
+    context.scheduler.update()
+
+    expect(nowrapLabel.fitFontSize).toBeUndefined()
+    expect(nowrapLabel.inlines![0].fontSize).toBeCloseTo(0.08)
+
+    smallButton.dispose()
+    nowrapPanel.dispose()
+  })
+
+  it('accounts for InlineBlock siblings on first bestFit pass and avoids duplicate Text parse', () => {
+    const context = createUIContext()
+    const texture = new Texture()
+
+    context.fonts.addFont({
+      name: 'BestFitInlineFont',
+      json: robotoJson as unknown as FontJson,
+      texture,
+    })
+
+    const badge = new Block({
+      context,
+      width: 0.45,
+      height: 0.28,
+      padding: 0.02,
+      interLine: 0.01,
+      bestFit: 'shrink',
+      fontFamily: 'BestFitInlineFont',
+      fontTexture: texture,
+    })
+    const icon = new InlineBlock({
+      context,
+      width: 0.38,
+      height: 0.18,
+    })
+    const label = new Text({
+      context,
+      content: 'Wrapped under icon',
+      fontSize: 0.07,
+    })
+
+    badge.add(icon, label)
+
+    const parseSpy = vi.spyOn(label, 'parseParams')
+
+    context.scheduler.update()
+
+    // Inner height is 0.24; icon (0.18) + text at 0.07 exceeds 0.24
+    expect(badge.lines!.height).toBeLessThanOrEqual(0.24)
+    expect(label.fitFontSize!).toBeLessThan(0.07)
+    // Text.parseParams should not run redundantly after Block.applyBestFit
+    expect(parseSpy).not.toHaveBeenCalled()
+
+    badge.dispose()
+  })
+
+  it('propagates inherited fontSize changes, nested add/remove relayouts, and avoids extra Text frame dirtying', () => {
+    const context = createUIContext()
+    const texture = new Texture()
+
+    context.fonts.addFont({
+      name: 'HierarchyFont',
+      json: robotoJson as unknown as FontJson,
+      texture,
+    })
+
+    const grandparent = new Block({
+      context,
+      padding: 0.1,
+      fontFamily: 'HierarchyFont',
+      fontTexture: texture,
+      fontSize: 0.05,
+    })
+    const middleRow = new Block({
+      context,
+      contentDirection: 'row',
+      gap: 0.1,
+    })
+    const itemA = new Block({ context, width: 0.4, height: 0.2 })
+    const labelA = new Text({ context, content: 'A' })
+    const textAfterUpdate = vi.fn()
+
+    labelA.onAfterUpdate = textAfterUpdate
+    itemA.add(labelA)
+    middleRow.add(itemA)
+    grandparent.add(middleRow)
+    context.update()
+
+    expect(grandparent.frame.scale.x).toBeCloseTo(0.6)
+    expect(labelA.inlines?.[0]?.fontSize).toBeCloseTo(0.05)
+    expect(textAfterUpdate).toHaveBeenCalledTimes(1)
+
+    // Second idle update must NOT re-run Text layout from mesh attachment
+    context.update()
+    expect(textAfterUpdate).toHaveBeenCalledTimes(1)
+
+    // Inherited fontSize mutation on grandparent re-parses descendant Text
+    grandparent.set({ fontSize: 0.14 })
+    context.update()
+    expect(labelA.inlines?.[0]?.fontSize).toBeCloseTo(0.14)
+
+    // Nested add() resizes auto-sized grandparent frame
+    const itemB = new Block({ context, width: 0.5, height: 0.2 })
+
+    middleRow.add(itemB)
+    context.update()
+    // 0.4 + 0.1(gap) + 0.5 + 0.2(grandparent padding) = 1.2
+    expect(grandparent.frame.scale.x).toBeCloseTo(1.2)
+
+    // Nested remove() shrinks auto-sized grandparent frame back to 0.6
+    middleRow.remove(itemB)
+    context.update()
+    expect(grandparent.frame.scale.x).toBeCloseTo(0.6)
+
+    itemB.dispose()
+    grandparent.dispose()
+  })
+
+  it('positions Keyboard inside a Flex Block container', () => {
+    const context = createUIContext()
+    const texture = new Texture()
+
+    context.fonts.addFont({
+      name: 'KeyboardFlexFont',
+      json: robotoJson as unknown as FontJson,
+      texture,
+    })
+
+    const host = new Block({
+      context,
+      width: 2,
+      height: 1.2,
+      justifyContent: 'end',
+      alignItems: 'end',
+    })
+    const keyboard = new Keyboard({
+      context,
+      width: 1,
+      height: 0.4,
+      margin: 0,
+      padding: 0,
+      offset: 0.025,
+      fontFamily: 'KeyboardFlexFont',
+      fontTexture: texture,
+    })
+
+    host.add(keyboard)
+    context.update()
+
+    expect(keyboard.position.x).toBeCloseTo(0.5)
+    expect(keyboard.position.y).toBeCloseTo(-0.4)
+    expect(keyboard.position.z).toBeCloseTo(0.025)
+
+    host.dispose()
+  })
+
+  it('grows wrapped multiline bestFit text, guards empty content, and clears fitFontSize on reparenting', () => {
+    const context = createUIContext()
+    const texture = new Texture()
+
+    context.fonts.addFont({
+      name: 'BestFitEdgeFont',
+      json: robotoJson as unknown as FontJson,
+      texture,
+    })
+
+    // 1. Wrapped paragraph whose line width lands near innerWidth (0.50)
+    const tallPanel = new Block({
+      context,
+      width: 0.54,
+      height: 0.8,
+      padding: 0.02,
+      bestFit: 'grow',
+      fontFamily: 'BestFitEdgeFont',
+      fontTexture: texture,
+    })
+    const wrappedText = new Text({
+      context,
+      content: 'aa bb cc dd ee ff gg hh ii jj',
+      fontSize: 0.04,
+    })
+
+    tallPanel.add(wrappedText)
+
+    // 2. Empty text inside bestFit: 'auto' must not runaway to huge multiplier
+    const dynamicBox = new Block({
+      context,
+      width: 0.6,
+      height: 0.2,
+      padding: 0.02,
+      bestFit: 'auto',
+      fontFamily: 'BestFitEdgeFont',
+      fontTexture: texture,
+    })
+    const dynamicText = new Text({
+      context,
+      content: '',
+      fontSize: 0.05,
+    })
+
+    dynamicBox.add(dynamicText)
+    context.update()
+
+    // Wrapped text must grow well above 0.04 to fill tall 0.76 innerHeight
+    expect(wrappedText.fitFontSize!).toBeGreaterThan(0.07)
+    expect(tallPanel.lines!.height).toBeLessThanOrEqual(0.76)
+
+    // Empty text must not have runaway fitFontSize
+    expect(dynamicText.fitFontSize).toBeUndefined()
+
+    dynamicText.set({ content: 'Ready' })
+    context.update()
+    expect(dynamicText.fitFontSize!).toBeGreaterThan(0.05)
+    expect(dynamicBox.lines!.height).toBeLessThanOrEqual(0.16)
+
+    // 3. Reparenting Text from bestFit: 'shrink' to normal clears fitFontSize
+    const shrinkBox = new Block({
+      context,
+      width: 0.3,
+      height: 0.12,
+      padding: 0.01,
+      bestFit: 'shrink',
+      fontFamily: 'BestFitEdgeFont',
+      fontTexture: texture,
+    })
+    const normalBox = new Block({
+      context,
+      width: 1.5,
+      height: 0.5,
+      fontSize: 0.11,
+      fontFamily: 'BestFitEdgeFont',
+      fontTexture: texture,
+    })
+    const movableText = new Text({
+      context,
+      content: 'Shrink me first then move me',
+    })
+
+    shrinkBox.add(movableText)
+    context.update()
+    expect(movableText.fitFontSize!).toBeLessThan(0.05)
+
+    normalBox.add(movableText)
+    context.update()
+    expect(movableText.fitFontSize).toBeUndefined()
+    expect(movableText.inlines?.[0]?.fontSize).toBeCloseTo(0.11)
+
+    tallPanel.dispose()
+    dynamicBox.dispose()
+    shrinkBox.dispose()
+    normalBox.dispose()
   })
 })

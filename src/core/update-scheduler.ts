@@ -32,6 +32,28 @@ export class UpdateScheduler {
     this.activeTransitions.delete(node)
   }
 
+  hasPendingFlag(nodeId: number, flag: number): boolean {
+    const existing = this.pendingFlags.get(nodeId) ?? DirtyFlag.None
+
+    return (existing & flag) !== 0
+  }
+
+  clearPendingFlags(nodeId: number, flags: number): void {
+    const existing = this.pendingFlags.get(nodeId)
+
+    if (existing === undefined) {
+      return
+    }
+
+    const next = existing & ~flags
+
+    if (next === DirtyFlag.None) {
+      this.pendingFlags.delete(nodeId)
+    } else {
+      this.pendingFlags.set(nodeId, next)
+    }
+  }
+
   requestUpdate(params: RequestUpdateParams): void {
     const { node, flags } = params
 

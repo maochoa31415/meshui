@@ -1,10 +1,10 @@
-import type { SpacingValue } from '../core/types';
+import type { ResolvedSpacing, SpacingValue } from '../core/types';
 import type { AlignItemsValue, ContentDirectionValue, JustifyContentValue, LineBreakKindValue, TextAlignValue, WhitespaceValue } from './constants';
 export interface LayoutBoxInput {
     readonly id: number;
     readonly width: number;
     readonly height: number;
-    readonly margin: SpacingValue;
+    readonly margin: SpacingValue | ResolvedSpacing;
 }
 export interface BoxPosition {
     x: number;
@@ -13,7 +13,7 @@ export interface BoxPosition {
 export interface BlockLayoutParams {
     readonly containerWidth: number;
     readonly containerHeight: number;
-    readonly padding: SpacingValue;
+    readonly padding: SpacingValue | ResolvedSpacing;
     readonly gap?: number;
     readonly contentDirection: ContentDirectionValue;
     readonly justifyContent: JustifyContentValue;

@@ -5,16 +5,17 @@ import {
   type LineBreakKindValue,
   type WhitespaceValue,
 } from './constants'
-import type { InlineGlyph } from './types'
+import type { InlineChildSource, InlineGlyph } from './types'
 
 export interface ShouldBreakParams {
-  readonly inlines: readonly InlineGlyph[]
-  readonly index: number
+  readonly children: readonly InlineChildSource[]
+  readonly childIndex: number
+  readonly glyphIndex: number
   readonly lastInlineOffset: number
-  readonly whiteSpace: WhitespaceValue
-  readonly letterSpacing: number
-  readonly breakOn: string
   readonly innerWidth: number
+  readonly prevInline: InlineGlyph | undefined
+  readonly prevBreakOn: string
+  readonly prevIsInlineBlock: boolean
 }
 
 export function collapseWhitespaceOnString(
@@ -50,70 +51,77 @@ export function newlineBreakability(
 }
 
 function distanceToNextBreak(params: {
-  readonly inlines: readonly InlineGlyph[]
-  readonly currentIndex: number
-  readonly letterSpacing: number
+  readonly children: readonly InlineChildSource[]
+  readonly startChildIndex: number
+  readonly startGlyphIndex: number
   readonly innerWidth: number
 }): number {
-  const { inlines, currentIndex, letterSpacing, innerWidth } = params
+  const { children, startChildIndex, startGlyphIndex, innerWidth } = params
 
   let distance = 0
 
-  for (let i = currentIndex; i < inlines.length; i++) {
-    const inline = inlines[i]
-    const xadvance = inline.xadvance ?? inline.width
-    const kerning = inline.kerning ?? 0
+  for (let c = startChildIndex; c < children.length; c++) {
+    const child = children[c]
 
-    if (inline.lineBreak) {
+    if (!child.inlines) {
+      continue
+    }
+
+    if (c > startChildIndex && child.isInlineBlock) {
       return distance
     }
 
-    distance += xadvance + kerning + letterSpacing
+    const letterSpacing = child.isText
+      ? child.letterSpacing * child.fontSize
+      : 0
+    const firstIndex = c === startChildIndex ? startGlyphIndex : 0
 
-    if (distance > innerWidth) {
-      return distance
+    for (let i = firstIndex; i < child.inlines.length; i++) {
+      const inline = child.inlines[i]
+
+      if (inline.lineBreak) {
+        return distance
+      }
+
+      const xadvance = inline.xadvance ?? inline.width
+      const kerning = inline.kerning ?? 0
+
+      distance += xadvance + kerning + letterSpacing
+
+      if (distance > innerWidth) {
+        return distance
+      }
     }
   }
 
   return distance
 }
 
-function shouldFriendlyBreak(params: {
-  readonly prevInline: InlineGlyph | undefined
-  readonly lastInlineOffset: number
-  readonly nextBreak: number
-  readonly breakOn: string
-  readonly innerWidth: number
-}): boolean {
-  const { prevInline, lastInlineOffset, nextBreak, breakOn, innerWidth } =
-    params
+export function shouldBreak(params: ShouldBreakParams): boolean {
+  const {
+    children,
+    childIndex,
+    glyphIndex,
+    lastInlineOffset,
+    innerWidth,
+    prevInline,
+    prevBreakOn,
+    prevIsInlineBlock,
+  } = params
+  const child = children[childIndex]
+  const inlines = child.inlines
 
-  if (!prevInline || !prevInline.glyph) {
+  if (!inlines) {
     return false
   }
 
-  const isBreakChar = breakOn.includes(prevInline.glyph)
+  const inline = inlines[glyphIndex]
 
-  return isBreakChar && lastInlineOffset + nextBreak > innerWidth
-}
-
-export function shouldBreak(params: ShouldBreakParams): boolean {
-  const {
-    inlines,
-    index,
-    lastInlineOffset,
-    whiteSpace,
-    letterSpacing,
-    breakOn,
-    innerWidth,
-  } = params
-  const inline = inlines[index]
-
-  if (whiteSpace === Whitespace.PRE) {
+  if (child.whiteSpace === Whitespace.PRE) {
     return inline.lineBreak === LineBreakKind.MANDATORY
   }
 
-  if (whiteSpace === Whitespace.NOWRAP) {
+  if (child.whiteSpace === Whitespace.NOWRAP) {
     return false
   }
 
@@ -129,20 +137,26 @@ export function shouldBreak(params: ShouldBreakParams): boolean {
     return true
   }
 
+  if (child.isInlineBlock || lastInlineOffset <= 0) {
+    return false
+  }
+
+  const canBreakBefore =
+    prevIsInlineBlock
+    || Boolean(prevInline?.glyph && prevBreakOn.includes(prevInline.glyph))
+
+  if (!canBreakBefore) {
+    return false
+  }
+
   const nextBreak = distanceToNextBreak({
-    inlines,
-    currentIndex: index,
-    letterSpacing,
+    children,
+    startChildIndex: childIndex,
+    startGlyphIndex: glyphIndex,
     innerWidth,
   })
 
-  return shouldFriendlyBreak({
-    prevInline: inlines[index - 1],
-    lastInlineOffset,
-    nextBreak,
-    breakOn,
-    innerWidth,
-  })
+  return lastInlineOffset + nextBreak > innerWidth
 }
 
 function collapseLeftInlines(

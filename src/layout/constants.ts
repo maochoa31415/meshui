@@ -66,6 +66,8 @@ export const WHITE_CHARS: Readonly<Record<string, number>> = {
 }
 
 export const BEST_FIT_HEIGHT_TOLERANCE = 0.075
+export const BEST_FIT_RELATIVE_TOLERANCE = 0.02
+export const BEST_FIT_MIN_TOLERANCE = 1e-4
 export const BEST_FIT_MAX_ITERATIONS = 10
 export const BEST_FIT_EPSILON = 5e-10
 export const BEST_FIT_INITIAL_MULTIPLIER = 1

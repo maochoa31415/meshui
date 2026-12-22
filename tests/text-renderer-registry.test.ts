@@ -109,4 +109,58 @@ describe('TextRendererRegistry extensibility and ClippingController pooling', ()
 
     parent.dispose()
   })
+
+  it('reuses static empty clipping planes and cached ResolvedSpacing objects', () => {
+    const context = createUIContext()
+    const parent = new Block({
+      context,
+      width: 1,
+      height: 1,
+      padding: [0.05, 0.1],
+      margin: [0.01, 0.02, 0.03, 0.04],
+      hiddenOverflow: false,
+    })
+    const child = new Block({ context, width: 0.4, height: 0.4 })
+
+    parent.add(child)
+    context.update()
+
+    const emptyA = child.getLocalClippingPlanes()
+    const emptyB = child.getLocalClippingPlanes()
+
+    expect(emptyA).toHaveLength(0)
+    expect(emptyA).toBe(emptyB)
+
+    const padRefA = parent.getResolvedPadding()
+    const padRefB = parent.getResolvedPadding()
+    const marginRefA = parent.getResolvedMargin()
+
+    expect(padRefA).toBe(padRefB)
+    expect(padRefA).toEqual({
+      top: 0.05,
+      right: 0.1,
+      bottom: 0.05,
+      left: 0.1,
+    })
+    expect(marginRefA).toEqual({
+      top: 0.01,
+      right: 0.02,
+      bottom: 0.03,
+      left: 0.04,
+    })
+
+    parent.set({ padding: 0.2 })
+
+    const padRefAfterUpdate = parent.getResolvedPadding()
+
+    expect(padRefAfterUpdate).toBe(padRefA)
+    expect(padRefAfterUpdate).toEqual({
+      top: 0.2,
+      right: 0.2,
+      bottom: 0.2,
+      left: 0.2,
+    })
+
+    parent.dispose()
+  })
 })

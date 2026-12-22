@@ -7,7 +7,10 @@ import {
   type ContentDirectionValue,
   type JustifyContentValue,
 } from './constants'
-import { resolveSpacing } from './spacing'
+import {
+  toResolvedSpacing,
+  type MutableResolvedSpacing,
+} from './spacing'
 import type {
   BlockLayoutParams,
   BoxPosition,
@@ -233,6 +236,20 @@ function getPrimaryMargins(params: {
     : { start: margin.bottom, end: margin.top }
 }
 
+const SCRATCH_CHILD_MARGIN: MutableResolvedSpacing = {
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+}
+
+const SCRATCH_CONTAINER_PAD: MutableResolvedSpacing = {
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+}
+
 export function computeGapTotal(count: number, gap: number): number {
   return count > 1 ? gap * (count - 1) : 0
 }
@@ -244,7 +261,7 @@ export function sumChildrenSide(
   let total = 0
 
   for (const child of children) {
-    const margin = resolveSpacing(child.margin)
+    const margin = toResolvedSpacing(child.margin, SCRATCH_CHILD_MARGIN)
 
     if (side === 'width') {
       total += child.width + margin.left + margin.right
@@ -263,7 +280,7 @@ export function getHighestChildSide(
   let max = 0
 
   for (const child of children) {
-    const margin = resolveSpacing(child.margin)
+    const margin = toResolvedSpacing(child.margin, SCRATCH_CHILD_MARGIN)
     const candidate =
       side === 'width'
         ? child.width + margin.left + margin.right
@@ -299,11 +316,10 @@ export function computeBlockChildrenLayout(
   const config =
     DIRECTION_CONFIGS[contentDirection]
     ?? DIRECTION_CONFIGS[ContentDirection.COLUMN]
-  const pad = resolveSpacing(padding)
+  const pad = toResolvedSpacing(padding, SCRATCH_CONTAINER_PAD)
   const innerWidth = containerWidth - pad.left - pad.right
   const innerHeight = containerHeight - pad.top - pad.bottom
   const innerPrimary = config.isRow ? innerWidth : innerHeight
-  const resolvedMargins = children.map((child) => resolveSpacing(child.margin))
 
   let cursor = getPrimaryStartPos({
     containerWidth,
@@ -311,14 +327,22 @@ export function computeBlockChildrenLayout(
     pad,
     config,
   })
+  let usedChildrenSpace = 0
 
   for (let i = 0; i < children.length; i++) {
     const child = children[i]
     const childPrimary = config.isRow ? child.width : child.height
+    const resolvedMargin = toResolvedSpacing(
+      child.margin,
+      SCRATCH_CHILD_MARGIN,
+    )
     const primaryMargin = getPrimaryMargins({
-      margin: resolvedMargins[i],
+      margin: resolvedMargin,
       config,
     })
+
+    usedChildrenSpace +=
+      childPrimary + primaryMargin.start + primaryMargin.end
 
     if (i > 0 && gap !== 0) {
       cursor += gap * config.reverse
@@ -333,10 +357,7 @@ export function computeBlockChildrenLayout(
     cursor += config.reverse * (childPrimary + primaryMargin.end)
   }
 
-  const primarySide = config.isRow ? 'width' : 'height'
-  const usedSpace =
-    sumChildrenSide(children, primarySide)
-    + computeGapTotal(children.length, gap)
+  const usedSpace = usedChildrenSpace + computeGapTotal(children.length, gap)
   const remainingSpace = innerPrimary - usedSpace
   const shiftStrategy =
     JUSTIFY_SHIFT_STRATEGIES[justifyContent]
@@ -357,6 +378,10 @@ export function computeBlockChildrenLayout(
     const child = children[i]
     const pos = positions.get(child.id)!
     const childCrossSize = config.isRow ? child.height : child.width
+    const resolvedMargin = toResolvedSpacing(
+      child.margin,
+      SCRATCH_CHILD_MARGIN,
+    )
 
     pos[config.primaryAxis] += justificationShift + justificationMargins[i]
     pos[config.secondaryAxis] = alignStrategy({
@@ -364,7 +389,7 @@ export function computeBlockChildrenLayout(
       containerHeight,
       pad,
       childCrossSize,
-      childMargin: resolvedMargins[i],
+      childMargin: resolvedMargin,
       isRow: config.isRow,
     })
   }

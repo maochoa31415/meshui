@@ -1,5 +1,10 @@
 import { Object3D, type Plane, type Side, type Texture } from 'three'
-import { BestFit, DirtyFlag } from '../core/constants'
+import {
+  BestFit,
+  DEFAULT_MARGIN,
+  DEFAULT_PADDING,
+  DirtyFlag,
+} from '../core/constants'
 import { StateController } from '../core/state-controller'
 import { StyleStore } from '../core/style-store'
 import { TransitionController } from '../core/transition-controller'
@@ -17,7 +22,11 @@ import type {
   UpdatableNode,
 } from '../core/types'
 import { getDefaultUIContext, type UIContext } from '../core/ui-context'
-import { resolveSpacing } from '../layout/spacing'
+import {
+  writeResolvedSpacing,
+  type MutableResolvedSpacing,
+} from '../layout/spacing'
+import type { BoxPosition } from '../layout/types'
 import {
   ClippingController,
   type ClippingHostNode,
@@ -50,9 +59,24 @@ export abstract class UINode
   childrenBoxes: UINode[] = []
   childrenTexts: UINode[] = []
   childrenInlines: UINode[] = []
+  childrenPos?: ReadonlyMap<number, BoxPosition>
 
   protected resolvedFontAsset: FontAsset | null = null
   protected resolvedFontTexture: Texture | null = null
+
+  private readonly resolvedPaddingCache: MutableResolvedSpacing = {
+    top: DEFAULT_PADDING,
+    right: DEFAULT_PADDING,
+    bottom: DEFAULT_PADDING,
+    left: DEFAULT_PADDING,
+  }
+
+  private readonly resolvedMarginCache: MutableResolvedSpacing = {
+    top: DEFAULT_MARGIN,
+    right: DEFAULT_MARGIN,
+    bottom: DEFAULT_MARGIN,
+    left: DEFAULT_MARGIN,
+  }
 
   private readonly onHierarchyChanged = (): void => {
     this.rebuildParentUI()
@@ -120,11 +144,11 @@ export abstract class UINode
   }
 
   getResolvedPadding(): ResolvedSpacing {
-    return resolveSpacing(this.styles.get('padding'))
+    return this.resolvedPaddingCache
   }
 
   getResolvedMargin(): ResolvedSpacing {
-    return resolveSpacing(this.styles.get('margin'))
+    return this.resolvedMarginCache
   }
 
   getGap(): number {
@@ -272,6 +296,20 @@ export abstract class UINode
       return
     }
 
+    if (options.padding !== undefined) {
+      writeResolvedSpacing(
+        this.styles.get('padding'),
+        this.resolvedPaddingCache,
+      )
+    }
+
+    if (options.margin !== undefined) {
+      writeResolvedSpacing(
+        this.styles.get('margin'),
+        this.resolvedMarginCache,
+      )
+    }
+
     if (result.fontFamilyChanged && options.fontFamily) {
       this.context.fonts.setFontFamily(this, options.fontFamily)
     }
@@ -378,20 +416,67 @@ export abstract class UINode
 
   override add(...objects: Object3D[]): this {
     const result = super.add(...objects)
+    const addedUINodes: UINode[] = []
+
+    for (const obj of objects) {
+      if (obj instanceof UINode) {
+        addedUINodes.push(obj)
+      }
+    }
+
+    if (addedUINodes.length === 0) {
+      return result
+    }
 
     this.rebuildChildrenLists()
-    this.requestUpdate(DirtyFlag.Layout)
+
+    for (const child of addedUINodes) {
+      child.requestUpdate(DirtyFlag.All)
+    }
+
+    if (this.getBestFit() !== BestFit.NONE) {
+      this.requestUpdate(DirtyFlag.Parse | DirtyFlag.Layout)
+    }
+
+    this.getHighestParent().requestUpdate(DirtyFlag.Layout)
 
     return result
   }
 
   override remove(...objects: Object3D[]): this {
+    let hasRemovedUINode = false
+
+    for (const obj of objects) {
+      if (obj instanceof UINode) {
+        hasRemovedUINode = true
+        break
+      }
+    }
+
     const result = super.remove(...objects)
 
+    if (!hasRemovedUINode) {
+      return result
+    }
+
     this.rebuildChildrenLists()
-    this.requestUpdate(DirtyFlag.Layout)
+
+    if (this.getBestFit() !== BestFit.NONE) {
+      this.requestUpdate(DirtyFlag.Parse | DirtyFlag.Layout)
+    }
+
+    this.getHighestParent().requestUpdate(DirtyFlag.Layout)
 
     return result
+  }
+
+  protected applyPositionFromParent(): void {
+    const targetPos = this.parentUI?.childrenPos?.get(this.id)
+
+    if (targetPos) {
+      this.position.x = targetPos.x
+      this.position.y = targetPos.y
+    }
   }
 
   abstract parseParams(): void

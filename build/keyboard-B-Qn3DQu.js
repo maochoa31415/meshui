@@ -102,35 +102,49 @@ const WHITE_CHARS = {
   "\n": 0,
   "	": 2
 };
-const BEST_FIT_HEIGHT_TOLERANCE = 0.075;
+const BEST_FIT_RELATIVE_TOLERANCE = 0.02;
+const BEST_FIT_MIN_TOLERANCE = 1e-4;
 const BEST_FIT_MAX_ITERATIONS = 10;
-const BEST_FIT_EPSILON = 5e-10;
 const BEST_FIT_INITIAL_MULTIPLIER = 1;
 const BEST_FIT_MAX_INITIAL_MULTIPLIER = 2;
 const BEST_FIT_MIN_SHRINK_MULTIPLIER = 0;
-function resolveSpacing(value) {
+function writeResolvedSpacing(value, out) {
   if (typeof value === "number") {
-    return {
-      top: value,
-      right: value,
-      bottom: value,
-      left: value
-    };
+    out.top = value;
+    out.right = value;
+    out.bottom = value;
+    out.left = value;
+    return out;
   }
   if (value.length === 2) {
-    return {
-      top: value[0],
-      right: value[1],
-      bottom: value[0],
-      left: value[1]
-    };
+    out.top = value[0];
+    out.right = value[1];
+    out.bottom = value[0];
+    out.left = value[1];
+    return out;
   }
-  return {
-    top: value[0],
-    right: value[1],
-    bottom: value[2],
-    left: value[3]
-  };
+  out.top = value[0];
+  out.right = value[1];
+  out.bottom = value[2];
+  out.left = value[3];
+  return out;
+}
+function isResolvedSpacing(value) {
+  return typeof value === "object" && "top" in value;
+}
+function toResolvedSpacing(value, out) {
+  if (isResolvedSpacing(value)) {
+    return value;
+  }
+  return writeResolvedSpacing(value, out);
+}
+function resolveSpacing(value) {
+  return writeResolvedSpacing(value, {
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0
+  });
 }
 const DIRECTION_CONFIGS = {
   [ContentDirection.ROW]: {
@@ -272,13 +286,25 @@ function getPrimaryMargins(params) {
   }
   return config.reverse === -1 ? { start: margin.top, end: margin.bottom } : { start: margin.bottom, end: margin.top };
 }
+const SCRATCH_CHILD_MARGIN = {
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0
+};
+const SCRATCH_CONTAINER_PAD = {
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0
+};
 function computeGapTotal(count, gap) {
   return count > 1 ? gap * (count - 1) : 0;
 }
 function sumChildrenSide(children, side) {
   let total = 0;
   for (const child of children) {
-    const margin = resolveSpacing(child.margin);
+    const margin = toResolvedSpacing(child.margin, SCRATCH_CHILD_MARGIN);
     if (side === "width") {
       total += child.width + margin.left + margin.right;
     } else {
@@ -290,7 +316,7 @@ function sumChildrenSide(children, side) {
 function getHighestChildSide(children, side) {
   let max = 0;
   for (const child of children) {
-    const margin = resolveSpacing(child.margin);
+    const margin = toResolvedSpacing(child.margin, SCRATCH_CHILD_MARGIN);
     const candidate = side === "width" ? child.width + margin.left + margin.right : child.height + margin.top + margin.bottom;
     if (candidate > max) {
       max = candidate;
@@ -314,24 +340,29 @@ function computeBlockChildrenLayout(params) {
     return positions;
   }
   const config = DIRECTION_CONFIGS[contentDirection] ?? DIRECTION_CONFIGS[ContentDirection.COLUMN];
-  const pad = resolveSpacing(padding);
+  const pad = toResolvedSpacing(padding, SCRATCH_CONTAINER_PAD);
   const innerWidth = containerWidth - pad.left - pad.right;
   const innerHeight = containerHeight - pad.top - pad.bottom;
   const innerPrimary = config.isRow ? innerWidth : innerHeight;
-  const resolvedMargins = children.map((child) => resolveSpacing(child.margin));
   let cursor = getPrimaryStartPos({
     containerWidth,
     containerHeight,
     pad,
     config
   });
+  let usedChildrenSpace = 0;
   for (let i = 0; i < children.length; i++) {
     const child = children[i];
     const childPrimary = config.isRow ? child.width : child.height;
+    const resolvedMargin = toResolvedSpacing(
+      child.margin,
+      SCRATCH_CHILD_MARGIN
+    );
     const primaryMargin = getPrimaryMargins({
-      margin: resolvedMargins[i],
+      margin: resolvedMargin,
       config
     });
+    usedChildrenSpace += childPrimary + primaryMargin.start + primaryMargin.end;
     if (i > 0 && gap !== 0) {
       cursor += gap * config.reverse;
     }
@@ -341,8 +372,7 @@ function computeBlockChildrenLayout(params) {
     positions.set(child.id, pos);
     cursor += config.reverse * (childPrimary + primaryMargin.end);
   }
-  const primarySide = config.isRow ? "width" : "height";
-  const usedSpace = sumChildrenSide(children, primarySide) + computeGapTotal(children.length, gap);
+  const usedSpace = usedChildrenSpace + computeGapTotal(children.length, gap);
   const remainingSpace = innerPrimary - usedSpace;
   const shiftStrategy = JUSTIFY_SHIFT_STRATEGIES[justifyContent] ?? JUSTIFY_SHIFT_STRATEGIES[JustifyContent.START];
   const marginStrategy = JUSTIFY_MARGIN_STRATEGIES[justifyContent] ?? JUSTIFY_MARGIN_STRATEGIES[JustifyContent.START];
@@ -357,13 +387,17 @@ function computeBlockChildrenLayout(params) {
     const child = children[i];
     const pos = positions.get(child.id);
     const childCrossSize = config.isRow ? child.height : child.width;
+    const resolvedMargin = toResolvedSpacing(
+      child.margin,
+      SCRATCH_CHILD_MARGIN
+    );
     pos[config.primaryAxis] += justificationShift + justificationMargins[i];
     pos[config.secondaryAxis] = alignStrategy({
       containerWidth,
       containerHeight,
       pad,
       childCrossSize,
-      childMargin: resolvedMargins[i],
+      childMargin: resolvedMargin,
       isRow: config.isRow
     });
   }
@@ -400,12 +434,12 @@ function applyTextAlign(params) {
   const isRightJustify = alignment === TextAlign.JUSTIFY_RIGHT;
   for (let i = 0; i < lines.length; i++) {
     if (skipLastLine && i === lines.length - 1) {
-      return;
+      continue;
     }
     const line = lines[i];
     const remainingSpace = innerWidth - line.width;
     if (remainingSpace <= 0) {
-      return;
+      continue;
     }
     let validSpaces = 0;
     for (let j = 1; j < line.length - 1; j++) {
@@ -417,20 +451,23 @@ function applyTextAlign(params) {
       continue;
     }
     const additionalSpace = remainingSpace / validSpaces;
-    const inverter = isRightJustify ? -1 : 1;
-    if (isRightJustify) {
-      line.reverse();
-    }
     let incrementalOffsetX = 0;
-    for (let j = 1; j < line.length; j++) {
-      const char = line[j];
-      char.offsetX += incrementalOffsetX * inverter;
-      if (char.glyph === " ") {
-        incrementalOffsetX += additionalSpace;
-      }
-    }
     if (isRightJustify) {
-      line.reverse();
+      for (let j = line.length - 2; j >= 0; j--) {
+        const char = line[j];
+        char.offsetX -= incrementalOffsetX;
+        if (char.glyph === " ") {
+          incrementalOffsetX += additionalSpace;
+        }
+      }
+    } else {
+      for (let j = 1; j < line.length; j++) {
+        const char = line[j];
+        char.offsetX += incrementalOffsetX;
+        if (char.glyph === " ") {
+          incrementalOffsetX += additionalSpace;
+        }
+      }
     }
   }
 }
@@ -450,45 +487,54 @@ function newlineBreakability(whiteSpace) {
   return null;
 }
 function distanceToNextBreak(params) {
-  const { inlines, currentIndex, letterSpacing, innerWidth } = params;
+  const { children, startChildIndex, startGlyphIndex, innerWidth } = params;
   let distance = 0;
-  for (let i = currentIndex; i < inlines.length; i++) {
-    const inline = inlines[i];
-    const xadvance = inline.xadvance ?? inline.width;
-    const kerning = inline.kerning ?? 0;
-    if (inline.lineBreak) {
+  for (let c = startChildIndex; c < children.length; c++) {
+    const child = children[c];
+    if (!child.inlines) {
+      continue;
+    }
+    if (c > startChildIndex && child.isInlineBlock) {
       return distance;
     }
-    distance += xadvance + kerning + letterSpacing;
-    if (distance > innerWidth) {
-      return distance;
+    const letterSpacing = child.isText ? child.letterSpacing * child.fontSize : 0;
+    const firstIndex = c === startChildIndex ? startGlyphIndex : 0;
+    for (let i = firstIndex; i < child.inlines.length; i++) {
+      const inline = child.inlines[i];
+      if (inline.lineBreak) {
+        return distance;
+      }
+      const xadvance = inline.xadvance ?? inline.width;
+      const kerning = inline.kerning ?? 0;
+      distance += xadvance + kerning + letterSpacing;
+      if (distance > innerWidth) {
+        return distance;
+      }
     }
   }
   return distance;
 }
-function shouldFriendlyBreak(params) {
-  const { prevInline, lastInlineOffset, nextBreak, breakOn, innerWidth } = params;
-  if (!prevInline || !prevInline.glyph) {
-    return false;
-  }
-  const isBreakChar = breakOn.includes(prevInline.glyph);
-  return isBreakChar && lastInlineOffset + nextBreak > innerWidth;
-}
 function shouldBreak(params) {
   const {
-    inlines,
-    index,
+    children,
+    childIndex,
+    glyphIndex,
     lastInlineOffset,
-    whiteSpace,
-    letterSpacing,
-    breakOn,
-    innerWidth
+    innerWidth,
+    prevInline,
+    prevBreakOn,
+    prevIsInlineBlock
   } = params;
-  const inline = inlines[index];
-  if (whiteSpace === Whitespace.PRE) {
+  const child = children[childIndex];
+  const inlines = child.inlines;
+  if (!inlines) {
+    return false;
+  }
+  const inline = inlines[glyphIndex];
+  if (child.whiteSpace === Whitespace.PRE) {
     return inline.lineBreak === LineBreakKind.MANDATORY;
   }
-  if (whiteSpace === Whitespace.NOWRAP) {
+  if (child.whiteSpace === Whitespace.NOWRAP) {
     return false;
   }
   if (inline.lineBreak === LineBreakKind.MANDATORY) {
@@ -500,19 +546,20 @@ function shouldBreak(params) {
   if (lastInlineOffset + xadvance + xoffset + kerning > innerWidth) {
     return true;
   }
+  if (child.isInlineBlock || lastInlineOffset <= 0) {
+    return false;
+  }
+  const canBreakBefore = prevIsInlineBlock || Boolean((prevInline == null ? void 0 : prevInline.glyph) && prevBreakOn.includes(prevInline.glyph));
+  if (!canBreakBefore) {
+    return false;
+  }
   const nextBreak = distanceToNextBreak({
-    inlines,
-    currentIndex: index,
-    letterSpacing,
+    children,
+    startChildIndex: childIndex,
+    startGlyphIndex: glyphIndex,
     innerWidth
   });
-  return shouldFriendlyBreak({
-    prevInline: inlines[index - 1],
-    lastInlineOffset,
-    nextBreak,
-    breakOn,
-    innerWidth
-  });
+  return lastInlineOffset + nextBreak > innerWidth;
 }
 function collapseLeftInlines(inlines, targetInline) {
   if (!targetInline) {
@@ -601,7 +648,11 @@ function computeInlineLines(params) {
   const { innerWidth, interLine, whiteSpace, children } = params;
   const lines = createLinesResult(interLine);
   let lastInlineOffset = 0;
-  for (const child of children) {
+  let prevInline;
+  let prevBreakOn = "";
+  let prevIsInlineBlock = false;
+  for (let childIndex = 0; childIndex < children.length; childIndex++) {
+    const child = children[childIndex];
     if (!child.inlines) {
       continue;
     }
@@ -612,13 +663,14 @@ function computeInlineLines(params) {
       const xoffset = inline.xoffset ?? 0;
       const xadvance = inline.xadvance ?? inline.width;
       const mustBreak = shouldBreak({
-        inlines: child.inlines,
-        index: i,
+        children,
+        childIndex,
+        glyphIndex: i,
         lastInlineOffset,
-        whiteSpace: child.whiteSpace,
-        letterSpacing,
-        breakOn: child.breakOn,
-        innerWidth
+        innerWidth,
+        prevInline,
+        prevBreakOn,
+        prevIsInlineBlock
       });
       if (mustBreak) {
         const nextLine = createEmptyLine();
@@ -631,6 +683,9 @@ function computeInlineLines(params) {
         inline.offsetX = lastInlineOffset + xoffset + kerning;
         lastInlineOffset = lastInlineOffset + xadvance + kerning + letterSpacing;
       }
+      prevInline = inline;
+      prevBreakOn = child.breakOn;
+      prevIsInlineBlock = child.isInlineBlock;
     }
   }
   let maxWidth = 0;
@@ -720,44 +775,81 @@ function computeInlinesLayout(params) {
 function computeBestFit(params) {
   const {
     mode,
+    innerWidth,
     innerHeight,
     initialMultiplier,
-    measureHeight,
+    measureSize,
     resetToBaseSize
   } = params;
-  if (mode === BestFit.NONE) {
+  if (mode === BestFit.NONE || innerWidth <= 0 || innerHeight <= 0) {
     return;
   }
   const canGrow = mode === BestFit.GROW || mode === BestFit.AUTO;
   const canShrink = mode === BestFit.SHRINK || mode === BestFit.AUTO;
+  const heightTol = Math.max(
+    BEST_FIT_MIN_TOLERANCE,
+    innerHeight * BEST_FIT_RELATIVE_TOLERANCE
+  );
   let minMultiplier = canShrink ? BEST_FIT_MIN_SHRINK_MULTIPLIER : BEST_FIT_INITIAL_MULTIPLIER;
-  let maxMultiplier = canGrow ? BEST_FIT_MAX_INITIAL_MULTIPLIER : BEST_FIT_INITIAL_MULTIPLIER;
-  let multiplier = initialMultiplier;
+  let maxMultiplier = canGrow ? Math.max(BEST_FIT_MAX_INITIAL_MULTIPLIER, initialMultiplier) : BEST_FIT_INITIAL_MULTIPLIER;
+  let multiplier = canGrow ? Math.max(initialMultiplier, minMultiplier) : Math.min(Math.max(initialMultiplier, minMultiplier), maxMultiplier);
+  let hasUpperBound = !canGrow;
+  let bestValidMultiplier = null;
+  let lastAppliedMultiplier = multiplier;
+  let wasReset = false;
   let iterations = 1;
   do {
-    const textHeight = measureHeight(multiplier);
-    if (textHeight > innerHeight) {
+    const measured = measureSize(multiplier);
+    if (measured.width <= 0 && measured.height <= 0) {
+      resetToBaseSize();
+      wasReset = true;
+      break;
+    }
+    const fits = measured.height <= innerHeight && measured.width <= innerWidth;
+    lastAppliedMultiplier = multiplier;
+    if (!fits) {
       if (!canShrink && multiplier <= minMultiplier) {
         resetToBaseSize();
+        wasReset = true;
         break;
       }
+      hasUpperBound = true;
       maxMultiplier = multiplier;
-      multiplier -= (maxMultiplier - minMultiplier) / 2;
+      multiplier = (minMultiplier + maxMultiplier) / 2;
     } else {
+      bestValidMultiplier = multiplier;
       if (!canGrow && multiplier >= maxMultiplier) {
         resetToBaseSize();
+        wasReset = true;
         break;
       }
-      if (Math.abs(innerHeight - textHeight) < BEST_FIT_HEIGHT_TOLERANCE) {
+      const closeToHeight = innerHeight - measured.height <= heightTol;
+      const multiplierTol = Math.max(
+        BEST_FIT_MIN_TOLERANCE,
+        multiplier * BEST_FIT_RELATIVE_TOLERANCE
+      );
+      const intervalConverged = hasUpperBound && maxMultiplier - minMultiplier <= multiplierTol;
+      if (closeToHeight || intervalConverged) {
         break;
-      }
-      if (canGrow && Math.abs(multiplier - maxMultiplier) < BEST_FIT_EPSILON) {
-        maxMultiplier *= 2;
       }
       minMultiplier = multiplier;
-      multiplier += (maxMultiplier - minMultiplier) / 2;
+      if (!hasUpperBound) {
+        maxMultiplier = Math.max(maxMultiplier, multiplier * 2);
+        multiplier = maxMultiplier;
+      } else {
+        multiplier = (minMultiplier + maxMultiplier) / 2;
+      }
     }
   } while (++iterations <= BEST_FIT_MAX_ITERATIONS);
+  if (!wasReset) {
+    if (bestValidMultiplier !== null) {
+      if (lastAppliedMultiplier !== bestValidMultiplier) {
+        measureSize(bestValidMultiplier);
+      }
+    } else if (!canShrink) {
+      resetToBaseSize();
+    }
+  }
 }
 let sharedFrameGeometry = null;
 function getSharedFrameGeometry() {
@@ -1199,11 +1291,12 @@ class MaterialController {
     }
   }
   setClippingPlanes(planes) {
+    const activePlanes = planes.length > 0 ? planes : null;
     if (this.textMaterial) {
-      this.textMaterial.clippingPlanes = planes;
+      this.textMaterial.clippingPlanes = activePlanes;
     }
     if (this.backgroundMaterial) {
-      this.backgroundMaterial.clippingPlanes = planes;
+      this.backgroundMaterial.clippingPlanes = activePlanes;
     }
   }
   dispose() {
@@ -1473,6 +1566,23 @@ const PROPERTY_REGISTRY = {
 function isKnownStyleProperty(key) {
   return Object.prototype.hasOwnProperty.call(PROPERTY_REGISTRY, key);
 }
+function areStyleValuesEqual(currentValue, nextValue) {
+  if (Object.is(currentValue, nextValue)) {
+    return true;
+  }
+  if (!Array.isArray(currentValue) || !Array.isArray(nextValue)) {
+    return false;
+  }
+  if (currentValue.length !== nextValue.length) {
+    return false;
+  }
+  for (let i = 0; i < currentValue.length; i++) {
+    if (!Object.is(currentValue[i], nextValue[i])) {
+      return false;
+    }
+  }
+  return true;
+}
 class StyleStore {
   constructor() {
     __publicField(this, "values", /* @__PURE__ */ new Map());
@@ -1530,7 +1640,7 @@ class StyleStore {
       }
       const nextValue = input[key];
       const currentValue = this.values.get(key);
-      if (currentValue === nextValue) {
+      if (areStyleValuesEqual(currentValue, nextValue)) {
         continue;
       }
       const descriptor = PROPERTY_REGISTRY[key];
@@ -1540,7 +1650,7 @@ class StyleStore {
       if (descriptor.propagateLayoutToRoot) {
         propagateLayoutToRoot = true;
       }
-      if (descriptor.parseOnText && nodeKind.isText) {
+      if (descriptor.parseOnText && (nodeKind.isText || descriptor.inheritable)) {
         dirtyFlags |= DirtyFlag.Parse;
       }
       if (descriptor.parseOnInlineBlock && nodeKind.isInlineBlock) {
@@ -1969,6 +2079,22 @@ class UpdateScheduler {
   unregisterActiveTransition(node) {
     this.activeTransitions.delete(node);
   }
+  hasPendingFlag(nodeId, flag) {
+    const existing = this.pendingFlags.get(nodeId) ?? DirtyFlag.None;
+    return (existing & flag) !== 0;
+  }
+  clearPendingFlags(nodeId, flags) {
+    const existing = this.pendingFlags.get(nodeId);
+    if (existing === void 0) {
+      return;
+    }
+    const next = existing & ~flags;
+    if (next === DirtyFlag.None) {
+      this.pendingFlags.delete(nodeId);
+    } else {
+      this.pendingFlags.set(nodeId, next);
+    }
+  }
   requestUpdate(params) {
     const { node, flags } = params;
     if (flags === DirtyFlag.None) {
@@ -2332,6 +2458,7 @@ const NORMAL_BOTTOM = new Vector3(0, 1, 0);
 const NORMAL_TOP = new Vector3(0, -1, 0);
 const NORMAL_LEFT = new Vector3(1, 0, 0);
 const NORMAL_RIGHT = new Vector3(-1, 0, 0);
+const EMPTY_PLANES = Object.freeze([]);
 class ClippingController {
   constructor() {
     __publicField(this, "planePool", [
@@ -2345,7 +2472,7 @@ class ClippingController {
   updateLocalPlanes(host) {
     const parent = host.parentUI;
     if (!parent || !parent.getHiddenOverflow()) {
-      return [];
+      return EMPTY_PLANES;
     }
     const pad = parent.getResolvedPadding();
     const halfWidth = parent.getWidth() / 2;
@@ -2394,8 +2521,21 @@ class UINode extends Object3D {
     __publicField(this, "childrenBoxes", []);
     __publicField(this, "childrenTexts", []);
     __publicField(this, "childrenInlines", []);
+    __publicField(this, "childrenPos");
     __publicField(this, "resolvedFontAsset", null);
     __publicField(this, "resolvedFontTexture", null);
+    __publicField(this, "resolvedPaddingCache", {
+      top: DEFAULT_PADDING,
+      right: DEFAULT_PADDING,
+      bottom: DEFAULT_PADDING,
+      left: DEFAULT_PADDING
+    });
+    __publicField(this, "resolvedMarginCache", {
+      top: DEFAULT_MARGIN,
+      right: DEFAULT_MARGIN,
+      bottom: DEFAULT_MARGIN,
+      left: DEFAULT_MARGIN
+    });
     __publicField(this, "onHierarchyChanged", () => {
       this.rebuildParentUI();
     });
@@ -2445,10 +2585,10 @@ class UINode extends Object3D {
     return this.styles.get("padding");
   }
   getResolvedPadding() {
-    return resolveSpacing(this.styles.get("padding"));
+    return this.resolvedPaddingCache;
   }
   getResolvedMargin() {
-    return resolveSpacing(this.styles.get("margin"));
+    return this.resolvedMarginCache;
   }
   getGap() {
     return this.styles.get("gap");
@@ -2561,6 +2701,18 @@ class UINode extends Object3D {
     if (!result.hasChanges) {
       return;
     }
+    if (options.padding !== void 0) {
+      writeResolvedSpacing(
+        this.styles.get("padding"),
+        this.resolvedPaddingCache
+      );
+    }
+    if (options.margin !== void 0) {
+      writeResolvedSpacing(
+        this.styles.get("margin"),
+        this.resolvedMarginCache
+      );
+    }
     if (result.fontFamilyChanged && options.fontFamily) {
       this.context.fonts.setFontFamily(this, options.fontFamily);
     }
@@ -2638,15 +2790,51 @@ class UINode extends Object3D {
   }
   add(...objects) {
     const result = super.add(...objects);
+    const addedUINodes = [];
+    for (const obj of objects) {
+      if (obj instanceof UINode) {
+        addedUINodes.push(obj);
+      }
+    }
+    if (addedUINodes.length === 0) {
+      return result;
+    }
     this.rebuildChildrenLists();
-    this.requestUpdate(DirtyFlag.Layout);
+    for (const child of addedUINodes) {
+      child.requestUpdate(DirtyFlag.All);
+    }
+    if (this.getBestFit() !== BestFit.NONE) {
+      this.requestUpdate(DirtyFlag.Parse | DirtyFlag.Layout);
+    }
+    this.getHighestParent().requestUpdate(DirtyFlag.Layout);
     return result;
   }
   remove(...objects) {
+    let hasRemovedUINode = false;
+    for (const obj of objects) {
+      if (obj instanceof UINode) {
+        hasRemovedUINode = true;
+        break;
+      }
+    }
     const result = super.remove(...objects);
+    if (!hasRemovedUINode) {
+      return result;
+    }
     this.rebuildChildrenLists();
-    this.requestUpdate(DirtyFlag.Layout);
+    if (this.getBestFit() !== BestFit.NONE) {
+      this.requestUpdate(DirtyFlag.Parse | DirtyFlag.Layout);
+    }
+    this.getHighestParent().requestUpdate(DirtyFlag.Layout);
     return result;
+  }
+  applyPositionFromParent() {
+    var _a, _b;
+    const targetPos = (_b = (_a = this.parentUI) == null ? void 0 : _a.childrenPos) == null ? void 0 : _b.get(this.id);
+    if (targetPos) {
+      this.position.x = targetPos.x;
+      this.position.y = targetPos.y;
+    }
   }
   onAfterUpdate() {
   }
@@ -2720,6 +2908,7 @@ class Block extends UINode {
     };
     this.add(this.frame);
     this.set(options);
+    this.requestUpdate(DirtyFlag.Layout);
   }
   getWidth() {
     const localWidth = this.styles.getLocal("width");
@@ -2769,10 +2958,22 @@ class Block extends UINode {
     const bestFit = this.getBestFit();
     const inlineChildren = this.childrenInlines;
     if (bestFit !== BestFit.NONE && this.childrenTexts.length > 0) {
+      for (const child of inlineChildren) {
+        if (child.isInlineBlock && (child.inlines === null || this.context.scheduler.hasPendingFlag(child.id, DirtyFlag.Parse))) {
+          child.parseParams();
+          this.context.scheduler.clearPendingFlags(child.id, DirtyFlag.Parse);
+        }
+      }
       this.applyBestFit(bestFit, inlineChildren);
+      for (const child of this.childrenTexts) {
+        this.context.scheduler.clearPendingFlags(child.id, DirtyFlag.Parse);
+      }
     } else {
       for (const child of this.childrenTexts) {
-        child.fitFontSize = void 0;
+        if (child.fitFontSize !== void 0) {
+          child.fitFontSize = void 0;
+          child.requestUpdate(DirtyFlag.Parse);
+        }
       }
     }
   }
@@ -2812,15 +3013,6 @@ class Block extends UINode {
     super.dispose();
     this.materials.dispose();
   }
-  applyPositionFromParent() {
-    if (this.parentUI instanceof Block) {
-      const targetPos = this.parentUI.childrenPos.get(this.id);
-      if (targetPos) {
-        this.position.x = targetPos.x;
-        this.position.y = targetPos.y;
-      }
-    }
-  }
   computeChildrenPosition() {
     if (this.childrenBoxes.length === 0) {
       this.childrenPos.clear();
@@ -2829,7 +3021,7 @@ class Block extends UINode {
     this.childrenPos = computeBlockChildrenLayout({
       containerWidth: this.getWidth(),
       containerHeight: this.getHeight(),
-      padding: this.getPadding(),
+      padding: this.getResolvedPadding(),
       gap: this.getGap(),
       contentDirection: this.getContentDirection(),
       justifyContent: this.getJustifyContent(),
@@ -2869,7 +3061,7 @@ class Block extends UINode {
       id: child.id,
       width: child.getWidth(),
       height: child.getHeight(),
-      margin: child.margin
+      margin: child.getResolvedMargin()
     }));
   }
   toInlineChildSources() {
@@ -2886,18 +3078,28 @@ class Block extends UINode {
   }
   applyBestFit(mode, inlineChildren) {
     const firstText = inlineChildren.find((child) => child.isText);
-    if (!firstText) {
+    const hasMeasurableText = inlineChildren.some(
+      (child) => child.isText && Boolean(child.content) && child.getFontAsset() !== null
+    );
+    if (!firstText || !hasMeasurableText) {
+      for (const child of inlineChildren) {
+        if (!child.isInlineBlock) {
+          child.fitFontSize = void 0;
+        }
+      }
       return;
     }
     const pad = this.getResolvedPadding();
     const innerWidth = this.getWidth() - pad.left - pad.right;
     const innerHeight = this.getHeight() - pad.top - pad.bottom;
-    const initialMultiplier = firstText.fitFontSize ? firstText.fitFontSize / firstText.getFontSize() : 1;
+    const baseFontSize = firstText.getFontSize();
+    const initialMultiplier = firstText.fitFontSize && baseFontSize > 0 ? firstText.fitFontSize / baseFontSize : 1;
     computeBestFit({
       mode,
+      innerWidth,
       innerHeight,
       initialMultiplier,
-      measureHeight: (multiplier) => {
+      measureSize: (multiplier) => {
         for (const child of inlineChildren) {
           if (child.isInlineBlock || !child.calculateInlines) {
             continue;
@@ -2911,14 +3113,19 @@ class Block extends UINode {
           whiteSpace: this.getWhiteSpace(),
           children: this.toInlineChildSources()
         });
-        return Math.abs(lines.height);
+        return {
+          width: lines.width,
+          height: Math.abs(lines.height)
+        };
       },
       resetToBaseSize: () => {
+        var _a;
         for (const child of inlineChildren) {
           if (child.isInlineBlock) {
             continue;
           }
-          child.fitFontSize = child.getFontSize();
+          child.fitFontSize = void 0;
+          (_a = child.calculateInlines) == null ? void 0 : _a.call(child, child.getFontSize());
         }
       }
     });
@@ -2986,6 +3193,7 @@ class InlineBlock extends Block {
     this.materials.updateBackgroundUniforms(this.size);
   }
 }
+const WHITESPACE_CHAR_REGEX = /\s/;
 class Text extends UINode {
   constructor(options) {
     super(options);
@@ -3000,6 +3208,9 @@ class Text extends UINode {
     this.set(options);
   }
   parseParams() {
+    if (!this.parentUI || this.parentUI.getBestFit() === BestFit.NONE) {
+      this.fitFontSize = void 0;
+    }
     this.calculateInlines(this.fitFontSize ?? this.getFontSize());
   }
   updateLayout() {
@@ -3085,18 +3296,20 @@ class Text extends UINode {
     const scaleMult = fontSize / font.json.info.size;
     const lineHeight = font.json.common.lineHeight * scaleMult;
     const lineBase = font.json.common.base * scaleMult;
-    const glyphInfos = chars.map((glyph) => {
+    const glyphInfos = new Array(chars.length);
+    for (let i = 0; i < chars.length; i++) {
+      const glyph = chars[i];
       const dimensions = renderer.measureGlyph({ font, fontSize, glyph });
       let lineBreak = null;
       if (whiteSpace !== Whitespace.NOWRAP) {
-        if (breakChars.includes(glyph) || glyph.match(/\s/g)) {
+        if (breakChars.includes(glyph) || WHITESPACE_CHAR_REGEX.test(glyph)) {
           lineBreak = LineBreakKind.POSSIBLE;
         }
       }
-      if (glyph.match(/\n/g)) {
+      if (glyph === "\n") {
         lineBreak = newlineBreakability(whiteSpace);
       }
-      return {
+      glyphInfos[i] = {
         height: dimensions.height,
         width: dimensions.width,
         anchor: dimensions.anchor,
@@ -3110,7 +3323,7 @@ class Text extends UINode {
         lineHeight,
         lineBase
       };
-    });
+    }
     if (this.getFontKerning() !== FontKerning.NONE) {
       for (let i = 1; i < glyphInfos.length; i++) {
         const glyphInfo = glyphInfos[i];
@@ -7772,8 +7985,17 @@ class Keyboard extends UINode {
   parseParams() {
   }
   updateLayout() {
+    if (this.autoLayout) {
+      this.applyPositionFromParent();
+    }
+    if (this.parentUI) {
+      this.position.z = this.getOffset();
+    }
   }
   updateInner() {
+    if (this.parentUI) {
+      this.position.z = this.getOffset();
+    }
   }
   buildPanel(panel, config) {
     const lineHeight = config.height / panel.length - config.margin * 2;
@@ -7935,4 +8157,4 @@ export {
   FontKerning as y,
   FontRegistry as z
 };
-//# sourceMappingURL=keyboard-bpKZWTSF.js.map
+//# sourceMappingURL=keyboard-B-Qn3DQu.js.map

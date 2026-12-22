@@ -1,13 +1,14 @@
 import { type LineBreakKindValue, type WhitespaceValue } from './constants';
-import type { InlineGlyph } from './types';
+import type { InlineChildSource, InlineGlyph } from './types';
 export interface ShouldBreakParams {
-    readonly inlines: readonly InlineGlyph[];
-    readonly index: number;
+    readonly children: readonly InlineChildSource[];
+    readonly childIndex: number;
+    readonly glyphIndex: number;
     readonly lastInlineOffset: number;
-    readonly whiteSpace: WhitespaceValue;
-    readonly letterSpacing: number;
-    readonly breakOn: string;
     readonly innerWidth: number;
+    readonly prevInline: InlineGlyph | undefined;
+    readonly prevBreakOn: string;
+    readonly prevIsInlineBlock: boolean;
 }
 export declare function collapseWhitespaceOnString(rawText: string, whiteSpace: WhitespaceValue): string;
 export declare function newlineBreakability(whiteSpace: WhitespaceValue): LineBreakKindValue;

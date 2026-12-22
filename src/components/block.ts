@@ -1,5 +1,5 @@
 import { Vector2 } from 'three'
-import { BestFit } from '../core/constants'
+import { BestFit, DirtyFlag } from '../core/constants'
 import {
   computeBlockChildrenLayout,
   computeGapTotal,
@@ -42,7 +42,7 @@ export class Block extends UINode {
   readonly materials: MaterialController
   readonly frame: Frame
 
-  childrenPos = new Map<number, BoxPosition>()
+  override childrenPos = new Map<number, BoxPosition>()
   lines: InlineLinesResult | undefined = undefined
 
   constructor(options?: BlockOptions) {
@@ -55,6 +55,7 @@ export class Block extends UINode {
 
     this.add(this.frame)
     this.set(options)
+    this.requestUpdate(DirtyFlag.Layout)
   }
 
   override getWidth(): number {
@@ -134,10 +135,30 @@ export class Block extends UINode {
     const inlineChildren = this.childrenInlines as InlineMeasurableChild[]
 
     if (bestFit !== BestFit.NONE && this.childrenTexts.length > 0) {
+      for (const child of inlineChildren) {
+        if (
+          child.isInlineBlock
+          && (
+            child.inlines === null
+            || this.context.scheduler.hasPendingFlag(child.id, DirtyFlag.Parse)
+          )
+        ) {
+          child.parseParams()
+          this.context.scheduler.clearPendingFlags(child.id, DirtyFlag.Parse)
+        }
+      }
+
       this.applyBestFit(bestFit, inlineChildren)
+
+      for (const child of this.childrenTexts) {
+        this.context.scheduler.clearPendingFlags(child.id, DirtyFlag.Parse)
+      }
     } else {
       for (const child of this.childrenTexts as InlineMeasurableChild[]) {
-        child.fitFontSize = undefined
+        if (child.fitFontSize !== undefined) {
+          child.fitFontSize = undefined
+          child.requestUpdate(DirtyFlag.Parse)
+        }
       }
     }
   }
@@ -190,17 +211,6 @@ export class Block extends UINode {
     this.materials.dispose()
   }
 
-  protected applyPositionFromParent(): void {
-    if (this.parentUI instanceof Block) {
-      const targetPos = this.parentUI.childrenPos.get(this.id)
-
-      if (targetPos) {
-        this.position.x = targetPos.x
-        this.position.y = targetPos.y
-      }
-    }
-  }
-
   protected computeChildrenPosition(): void {
     if (this.childrenBoxes.length === 0) {
       this.childrenPos.clear()
@@ -211,7 +221,7 @@ export class Block extends UINode {
     this.childrenPos = computeBlockChildrenLayout({
       containerWidth: this.getWidth(),
       containerHeight: this.getHeight(),
-      padding: this.getPadding(),
+      padding: this.getResolvedPadding(),
       gap: this.getGap(),
       contentDirection: this.getContentDirection(),
       justifyContent: this.getJustifyContent(),
@@ -256,7 +266,7 @@ export class Block extends UINode {
       id: child.id,
       width: child.getWidth(),
       height: child.getHeight(),
-      margin: child.margin,
+      margin: child.getResolvedMargin(),
     }))
   }
 
@@ -279,23 +289,38 @@ export class Block extends UINode {
     inlineChildren: InlineMeasurableChild[],
   ): void {
     const firstText = inlineChildren.find((child) => child.isText)
+    const hasMeasurableText = inlineChildren.some(
+      (child) =>
+        child.isText
+        && Boolean(child.content)
+        && child.getFontAsset() !== null,
+    )
 
-    if (!firstText) {
+    if (!firstText || !hasMeasurableText) {
+      for (const child of inlineChildren) {
+        if (!child.isInlineBlock) {
+          child.fitFontSize = undefined
+        }
+      }
+
       return
     }
 
     const pad = this.getResolvedPadding()
     const innerWidth = this.getWidth() - pad.left - pad.right
     const innerHeight = this.getHeight() - pad.top - pad.bottom
-    const initialMultiplier = firstText.fitFontSize
-      ? firstText.fitFontSize / firstText.getFontSize()
-      : 1
+    const baseFontSize = firstText.getFontSize()
+    const initialMultiplier =
+      firstText.fitFontSize && baseFontSize > 0
+        ? firstText.fitFontSize / baseFontSize
+        : 1
 
     computeBestFit({
       mode,
+      innerWidth,
       innerHeight,
       initialMultiplier,
-      measureHeight: (multiplier) => {
+      measureSize: (multiplier) => {
         for (const child of inlineChildren) {
           if (child.isInlineBlock || !child.calculateInlines) {
             continue
@@ -312,7 +337,10 @@ export class Block extends UINode {
           children: this.toInlineChildSources(),
         })
 
-        return Math.abs(lines.height)
+        return {
+          width: lines.width,
+          height: Math.abs(lines.height),
+        }
       },
       resetToBaseSize: () => {
         for (const child of inlineChildren) {
@@ -320,7 +348,8 @@ export class Block extends UINode {
             continue
           }
 
-          child.fitFontSize = child.getFontSize()
+          child.fitFontSize = undefined
+          child.calculateInlines?.(child.getFontSize())
         }
       },
     })

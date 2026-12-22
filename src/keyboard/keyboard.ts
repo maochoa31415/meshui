@@ -125,9 +125,21 @@ export class Keyboard extends UINode {
 
   parseParams(): void {}
 
-  updateLayout(): void {}
+  updateLayout(): void {
+    if (this.autoLayout) {
+      this.applyPositionFromParent()
+    }
 
-  updateInner(): void {}
+    if (this.parentUI) {
+      this.position.z = this.getOffset()
+    }
+  }
+
+  updateInner(): void {
+    if (this.parentUI) {
+      this.position.z = this.getOffset()
+    }
+  }
 
   private buildPanel(
     panel: KeymapPanel,

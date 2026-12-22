@@ -98,4 +98,74 @@ describe('Core StyleStore, StateController and isolated UIContext', () => {
     expect(ctxA.scheduler.registeredCount).toBe(0)
     expect(ctxA.fonts.recordCount).toBe(0)
   })
+
+  it('skips updates when equal numeric tuples are re-applied', () => {
+    const store = new StyleStore()
+    const blockKind = { isBlock: true, isInlineBlock: false, isText: false }
+    const firstPad = store.apply({
+      input: { padding: [0.05, 0.1], borderRadius: [0.01, 0.02, 0.03, 0.04] },
+      nodeKind: blockKind,
+    })
+    const secondPad = store.apply({
+      input: { padding: [0.05, 0.1], borderRadius: [0.01, 0.02, 0.03, 0.04] },
+      nodeKind: blockKind,
+    })
+
+    expect(firstPad.hasChanges).toBe(true)
+    expect(secondPad.hasChanges).toBe(false)
+    expect(secondPad.dirtyFlags).toBe(DirtyFlag.None)
+  })
+
+  it('sets DirtyFlag.Parse on containers only for inheritable text-parse styles', () => {
+    const store = new StyleStore()
+    const blockKind = { isBlock: true, isInlineBlock: false, isText: false }
+    const inheritedFontOnBlock = store.apply({
+      input: { fontSize: 0.09 },
+      nodeKind: blockKind,
+    })
+    const inheritedWhitespaceOnBlock = store.apply({
+      input: { whiteSpace: 'nowrap' },
+      nodeKind: blockKind,
+    })
+    const inheritedKerningOnBlock = store.apply({
+      input: { fontKerning: 'none' },
+      nodeKind: blockKind,
+    })
+    const inheritedBreakOnBlock = store.apply({
+      input: { breakOn: '- ' },
+      nodeKind: blockKind,
+    })
+    const nonInheritedContentOnBlock = store.apply({
+      input: { content: 'ignored-parse-on-block' },
+      nodeKind: blockKind,
+    })
+
+    expect(inheritedFontOnBlock.dirtyFlags & DirtyFlag.Parse).toBe(
+      DirtyFlag.Parse,
+    )
+    expect(inheritedWhitespaceOnBlock.dirtyFlags & DirtyFlag.Parse).toBe(
+      DirtyFlag.Parse,
+    )
+    expect(inheritedKerningOnBlock.dirtyFlags & DirtyFlag.Parse).toBe(
+      DirtyFlag.Parse,
+    )
+    expect(inheritedBreakOnBlock.dirtyFlags & DirtyFlag.Parse).toBe(
+      DirtyFlag.Parse,
+    )
+    expect(nonInheritedContentOnBlock.dirtyFlags & DirtyFlag.Parse).toBe(0)
+  })
+
+  it('checks and clears specific pending flags on UpdateScheduler', () => {
+    const ctx = createUIContext()
+    const block = new Block({ context: ctx, width: 1, height: 1 })
+
+    block.requestUpdate(DirtyFlag.Parse | DirtyFlag.Layout)
+    expect(ctx.scheduler.hasPendingFlag(block.id, DirtyFlag.Parse)).toBe(true)
+
+    ctx.scheduler.clearPendingFlags(block.id, DirtyFlag.Parse)
+    expect(ctx.scheduler.hasPendingFlag(block.id, DirtyFlag.Parse)).toBe(false)
+    expect(ctx.scheduler.hasPendingFlag(block.id, DirtyFlag.Layout)).toBe(true)
+
+    block.dispose()
+  })
 })
