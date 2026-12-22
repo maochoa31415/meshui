@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import ThreeMeshUI, {
   Block,
   createUIContext,
+  DirtyFlag,
   disposeSharedFrameGeometry,
   getSharedFrameGeometry,
   InlineBlock,
@@ -575,5 +576,248 @@ describe('Block, InlineBlock, Text and layout lifecycle', () => {
     dynamicBox.dispose()
     shrinkBox.dispose()
     normalBox.dispose()
+  })
+
+  it('measures 4-level auto-sized Block hierarchies in a single O(N) pass', () => {
+    const context = createUIContext()
+    const l0 = new Block({ context, padding: 0.05 })
+    const l1 = new Block({ context, padding: 0.05 })
+    const l2 = new Block({ context, padding: 0.05 })
+    const l3 = new Block({ context, width: 0.4, height: 0.2 })
+
+    l2.add(l3)
+    l1.add(l2)
+    l0.add(l1)
+    context.update()
+
+    const m0 = vi.spyOn(l0, 'measureLayout')
+    const m1 = vi.spyOn(l1, 'measureLayout')
+    const m2 = vi.spyOn(l2, 'measureLayout')
+    const m3 = vi.spyOn(l3, 'measureLayout')
+    const l3GetWidth = vi.spyOn(l3, 'getWidth')
+
+    l3.set({ width: 0.8 })
+    context.update()
+
+    expect(m0).toHaveBeenCalledTimes(1)
+    expect(m1).toHaveBeenCalledTimes(1)
+    expect(m2).toHaveBeenCalledTimes(1)
+    expect(m3).toHaveBeenCalledTimes(1)
+    // l0 width = 0.8 + 3 * (0.05 * 2) = 1.1
+    expect(l0.getWidth()).toBeCloseTo(1.1)
+    expect(l0.frame.scale.x).toBeCloseTo(1.1)
+    // l3.getWidth is not called exponentially by ancestor measure passes
+    expect(l3GetWidth.mock.calls.length).toBeLessThanOrEqual(3)
+
+    l0.dispose()
+  })
+
+  it('stretches auto-width Block children end-to-end and fits stretched bestFit text', () => {
+    const context = createUIContext()
+    const texture = new Texture()
+
+    context.fonts.addFont({
+      name: 'StretchFont',
+      json: robotoJson as unknown as FontJson,
+      texture,
+    })
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const column = new Block({
+      context,
+      padding: [0.02, 0.05],
+      contentDirection: 'column',
+      alignItems: 'stretch',
+      fontFamily: 'StretchFont',
+      fontTexture: texture,
+    })
+    const wideSibling = new Block({ context, width: 0.8, height: 0.2 })
+    const stretchedChild = new Block({
+      context,
+      height: 0.2,
+      margin: [0, 0.04],
+      padding: 0.01,
+      bestFit: 'shrink',
+      whiteSpace: 'nowrap',
+    })
+    const stretchedLabel = new Text({
+      context,
+      content: 'Long stretched button label that must shrink',
+      fontSize: 0.08,
+    })
+
+    stretchedChild.add(stretchedLabel)
+    column.add(wideSibling, stretchedChild)
+    context.update()
+
+    // Inner width = 0.8 (from wideSibling); minus [0, 0.04] margins = 0.72
+    expect(stretchedChild.getWidth()).toBeCloseTo(0.72)
+    expect(stretchedChild.frame.scale.x).toBeCloseTo(0.72)
+    expect(stretchedChild.lines!.width).toBeLessThanOrEqual(0.70)
+    expect(warnSpy).not.toHaveBeenCalled()
+
+    warnSpy.mockRestore()
+    column.dispose()
+  })
+
+  it('isolates internal updates at fixed-size Layout Boundaries without relayouting siblings', () => {
+    const context = createUIContext()
+    const texture = new Texture()
+
+    context.fonts.addFont({
+      name: 'BoundaryFont',
+      json: robotoJson as unknown as FontJson,
+      texture,
+    })
+
+    const hudRoot = new Block({
+      context,
+      width: 2,
+      height: 1.5,
+      fontFamily: 'BoundaryFont',
+      fontTexture: texture,
+    })
+    const clockBox = new Block({
+      context,
+      width: 0.4,
+      height: 0.15,
+    })
+    const clockText = new Text({ context, content: '10:00' })
+    const keyboard = new Keyboard({
+      context,
+      width: 1,
+      height: 0.4,
+      fontFamily: 'BoundaryFont',
+      fontTexture: texture,
+    })
+
+    clockBox.add(clockText)
+    hudRoot.add(clockBox, keyboard)
+    context.update()
+
+    const rootLayoutSpy = vi.spyOn(hudRoot, 'updateLayout')
+    const keyLayoutSpy = vi.spyOn(keyboard.keys[0], 'updateLayout')
+    const clockLayoutSpy = vi.spyOn(clockBox, 'updateLayout')
+
+    // Inner content change stops at fixed-size clockBox boundary
+    clockText.set({ content: '10:01' })
+    context.update()
+
+    expect(clockLayoutSpy).toHaveBeenCalledTimes(1)
+    expect(rootLayoutSpy).not.toHaveBeenCalled()
+    expect(keyLayoutSpy).not.toHaveBeenCalled()
+
+    // Outer-box change (margin) on clockBox propagates up to hudRoot
+    clockBox.set({ margin: 0.05 })
+    context.update()
+
+    expect(rootLayoutSpy).toHaveBeenCalledTimes(1)
+
+    hudRoot.dispose()
+  })
+
+  it('skips MSDFTextRenderer.updateMesh when glyph positions did not change', () => {
+    const context = createUIContext()
+    const texture = new Texture()
+
+    context.fonts.addFont({
+      name: 'SkipUploadFont',
+      json: robotoJson as unknown as FontJson,
+      texture,
+    })
+
+    const renderer = context.textRenderers.get('MSDF')!
+    const updateMeshSpy = vi.spyOn(renderer, 'updateMesh')
+    const panel = new Block({
+      context,
+      width: 1,
+      height: 0.4,
+      textAlign: 'left',
+      fontFamily: 'SkipUploadFont',
+      fontTexture: texture,
+    })
+    const label = new Text({ context, content: 'Stable glyphs' })
+
+    panel.add(label)
+    context.update()
+    expect(updateMeshSpy).not.toHaveBeenCalled()
+
+    // Relayout without changing glyph coordinates must skip updateMesh
+    panel.requestUpdate(DirtyFlag.Layout)
+    context.update()
+    expect(updateMeshSpy).not.toHaveBeenCalled()
+
+    // Changing textAlign shifts offsetX and triggers exactly one updateMesh
+    panel.set({ textAlign: 'right' })
+    context.update()
+    expect(updateMeshSpy).toHaveBeenCalledTimes(1)
+
+    // Clearing text calls updateMesh once; subsequent relayout skips it
+    label.set({ content: '' })
+    context.update()
+    expect(updateMeshSpy).toHaveBeenCalledTimes(2)
+
+    panel.requestUpdate(DirtyFlag.Layout)
+    context.update()
+    expect(updateMeshSpy).toHaveBeenCalledTimes(2)
+
+    panel.dispose()
+  })
+
+  it('preserves InlineBlock offset on inner padding update and clears stretched size on detach', () => {
+    const context = createUIContext()
+    const texture = new Texture()
+
+    context.fonts.addFont({
+      name: 'EdgeFixFont',
+      json: robotoJson as unknown as FontJson,
+      texture,
+    })
+
+    // 1. Fixed-size InlineBlock preserves parent-computed inline position
+    const container = new Block({
+      context,
+      width: 1.6,
+      height: 0.6,
+      padding: 0.04,
+      textAlign: 'left',
+      fontFamily: 'EdgeFixFont',
+      fontTexture: texture,
+      fontSize: 0.06,
+    })
+    const icon = new InlineBlock({ context, width: 0.2, height: 0.2 })
+
+    container.add(new Text({ context, content: 'Prefix: ' }), icon)
+    context.update()
+
+    const initialX = icon.position.x
+    const initialY = icon.position.y
+
+    icon.set({ padding: 0.02 })
+    context.update()
+
+    expect(icon.position.x).toBeCloseTo(initialX)
+    expect(icon.position.y).toBeCloseTo(initialY)
+
+    // 2. Detaching a stretched child clears stale stretched layoutWidth
+    const stretchHost = new Block({
+      context,
+      width: 1.0,
+      height: 0.6,
+      contentDirection: 'column',
+      alignItems: 'stretch',
+    })
+    const autoChild = new Block({ context, height: 0.2 })
+
+    stretchHost.add(autoChild)
+    context.update()
+    expect(autoChild.getWidth()).toBeCloseTo(1.0)
+
+    stretchHost.remove(autoChild)
+    expect(autoChild.getWidth()).toBeCloseTo(0)
+
+    autoChild.dispose()
+    stretchHost.dispose()
+    container.dispose()
   })
 })

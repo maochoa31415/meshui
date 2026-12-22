@@ -10,16 +10,21 @@ const MAX_AUTO_DELTA_SECONDS = 0.1
 
 export class UpdateScheduler {
   private readonly components = new Set<UpdatableNode>()
+  private readonly componentsById = new Map<number, UpdatableNode>()
   private readonly pendingFlags = new Map<number, number>()
   private readonly activeTransitions = new Set<UpdatableNode>()
+  private readonly visualNodesBuffer: UpdatableNode[] = []
+  private readonly dirtyRootsBuffer: UpdatableNode[] = []
   private lastTickMs: number | null = null
 
   register(node: UpdatableNode): void {
     this.components.add(node)
+    this.componentsById.set(node.id, node)
   }
 
   unregister(node: UpdatableNode): void {
     this.components.delete(node)
+    this.componentsById.delete(node.id)
     this.pendingFlags.delete(node.id)
     this.activeTransitions.delete(node)
   }
@@ -61,17 +66,7 @@ export class UpdateScheduler {
       return
     }
 
-    node.traverse((child) => {
-      const candidate = child as Partial<UpdatableNode>
-
-      if (!candidate.isUI || typeof candidate.id !== 'number') {
-        return
-      }
-
-      const existing = this.pendingFlags.get(candidate.id) ?? DirtyFlag.None
-
-      this.pendingFlags.set(candidate.id, existing | flags)
-    })
+    this.markSubtreeDirty(node, flags)
   }
 
   update(deltaSeconds?: number): void {
@@ -81,25 +76,115 @@ export class UpdateScheduler {
       return
     }
 
-    const roots: UpdatableNode[] = []
+    let combinedFlags: number = DirtyFlag.None
 
-    for (const component of this.components) {
-      if (!component.parentUI) {
-        roots.push(component)
+    for (const flags of this.pendingFlags.values()) {
+      combinedFlags |= flags
+    }
+
+    if ((combinedFlags & (DirtyFlag.Parse | DirtyFlag.Layout)) === 0) {
+      this.runVisualFastPath()
+
+      return
+    }
+
+    const roots = this.collectDirtyRoots()
+    const hasParse = (combinedFlags & DirtyFlag.Parse) !== 0
+    const hasLayout = (combinedFlags & DirtyFlag.Layout) !== 0
+
+    if (hasParse) {
+      for (let i = 0; i < roots.length; i++) {
+        this.traverseParsing(roots[i])
       }
     }
 
-    for (const root of roots) {
-      this.traverseParsing(root)
+    if (hasLayout) {
+      for (let i = 0; i < roots.length; i++) {
+        this.traverseMeasure(roots[i])
+      }
     }
 
-    for (const root of roots) {
-      this.traverseUpdates(root)
+    for (let i = 0; i < roots.length; i++) {
+      this.traverseUpdates(roots[i])
     }
+
+    roots.length = 0
   }
 
   get registeredCount(): number {
     return this.components.size
+  }
+
+  private markSubtreeDirty(node: UpdatableNode, flags: number): void {
+    if (!this.componentsById.has(node.id)) {
+      return
+    }
+
+    const existing = this.pendingFlags.get(node.id) ?? DirtyFlag.None
+
+    this.pendingFlags.set(node.id, existing | flags)
+
+    for (let i = 0; i < node.childrenUIs.length; i++) {
+      this.markSubtreeDirty(node.childrenUIs[i], flags)
+    }
+  }
+
+  private runVisualFastPath(): void {
+    const nodes = this.visualNodesBuffer
+
+    nodes.length = 0
+
+    for (const nodeId of this.pendingFlags.keys()) {
+      const node = this.componentsById.get(nodeId)
+
+      if (node) {
+        nodes.push(node)
+      }
+    }
+
+    this.pendingFlags.clear()
+
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i]
+
+      node.updateInner()
+      node.onAfterUpdate()
+    }
+
+    nodes.length = 0
+  }
+
+  private collectDirtyRoots(): UpdatableNode[] {
+    const roots = this.dirtyRootsBuffer
+
+    roots.length = 0
+
+    for (const nodeId of this.pendingFlags.keys()) {
+      const node = this.componentsById.get(nodeId)
+
+      if (!node) {
+        this.pendingFlags.delete(nodeId)
+        continue
+      }
+
+      let ancestor = node.parentUI
+      let hasDirtyAncestor = false
+
+      while (ancestor) {
+        if (this.pendingFlags.has(ancestor.id)) {
+          hasDirtyAncestor = true
+          break
+        }
+
+        ancestor = ancestor.parentUI
+      }
+
+      if (!hasDirtyAncestor) {
+        roots.push(node)
+      }
+    }
+
+    return roots
   }
 
   private stepActiveTransitions(deltaSeconds?: number): void {
@@ -149,8 +234,20 @@ export class UpdateScheduler {
       this.pendingFlags.set(node.id, flags & ~DirtyFlag.Parse)
     }
 
-    for (const child of node.childrenUIs) {
-      this.traverseParsing(child)
+    for (let i = 0; i < node.childrenUIs.length; i++) {
+      this.traverseParsing(node.childrenUIs[i])
+    }
+  }
+
+  private traverseMeasure(node: UpdatableNode): void {
+    for (let i = 0; i < node.childrenUIs.length; i++) {
+      this.traverseMeasure(node.childrenUIs[i])
+    }
+
+    const flags = this.pendingFlags.get(node.id) ?? DirtyFlag.None
+
+    if ((flags & DirtyFlag.Layout) !== 0) {
+      node.measureLayout?.()
     }
   }
 
@@ -167,8 +264,8 @@ export class UpdateScheduler {
       node.updateInner()
     }
 
-    for (const child of node.childrenUIs) {
-      this.traverseUpdates(child)
+    for (let i = 0; i < node.childrenUIs.length; i++) {
+      this.traverseUpdates(node.childrenUIs[i])
     }
 
     if (flags !== DirtyFlag.None) {

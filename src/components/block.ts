@@ -1,10 +1,9 @@
 import { Vector2 } from 'three'
 import { BestFit, DirtyFlag } from '../core/constants'
+import type { ResolvedSpacing } from '../core/types'
 import {
   computeBlockChildrenLayout,
   computeGapTotal,
-  getHighestChildSide,
-  sumChildrenSide,
 } from '../layout/block-layout'
 import { ContentDirection } from '../layout/constants'
 import {
@@ -34,6 +33,15 @@ interface InlineMeasurableChild extends UINode {
   calculateInlines?(fontSize: number): void
 }
 
+interface MutableLayoutBoxInput {
+  id: number
+  width: number
+  height: number
+  margin: ResolvedSpacing
+  hasExplicitWidth: boolean
+  hasExplicitHeight: boolean
+}
+
 export class Block extends UINode {
   override readonly isBlock: boolean = true
   override readonly isBoxComponent: boolean = true
@@ -44,6 +52,10 @@ export class Block extends UINode {
 
   override childrenPos = new Map<number, BoxPosition>()
   lines: InlineLinesResult | undefined = undefined
+
+  private readonly layoutBoxInputsBuffer: MutableLayoutBoxInput[] = []
+  private lastBestFitWidth = -1
+  private lastBestFitHeight = -1
 
   constructor(options?: BlockOptions) {
     super(options)
@@ -59,6 +71,13 @@ export class Block extends UINode {
   }
 
   override getWidth(): number {
+    if (
+      this.hasLayoutSize
+      && !this.context.scheduler.hasPendingFlag(this.id, DirtyFlag.Layout)
+    ) {
+      return this.layoutWidth
+    }
+
     const localWidth = this.styles.getLocal('width')
 
     if (localWidth !== undefined) {
@@ -67,10 +86,17 @@ export class Block extends UINode {
 
     const pad = this.getResolvedPadding()
 
-    return this.getInnerWidth() + pad.left + pad.right
+    return this.computeIntrinsicInnerWidth(false) + pad.left + pad.right
   }
 
   override getHeight(): number {
+    if (
+      this.hasLayoutSize
+      && !this.context.scheduler.hasPendingFlag(this.id, DirtyFlag.Layout)
+    ) {
+      return this.layoutHeight
+    }
+
     const localHeight = this.styles.getLocal('height')
 
     if (localHeight !== undefined) {
@@ -79,7 +105,7 @@ export class Block extends UINode {
 
     const pad = this.getResolvedPadding()
 
-    return this.getInnerHeight() + pad.top + pad.bottom
+    return this.computeIntrinsicInnerHeight(false) + pad.top + pad.bottom
   }
 
   getInnerWidth(): number {
@@ -88,22 +114,14 @@ export class Block extends UINode {
       direction === ContentDirection.ROW
       || direction === ContentDirection.ROW_REVERSE
     const localWidth = this.styles.getLocal('width')
-    const boxChildren = this.toLayoutBoxInputs()
 
-    if (isRow) {
-      if (localWidth !== undefined) {
-        const pad = this.getResolvedPadding()
+    if (isRow && localWidth !== undefined) {
+      const pad = this.getResolvedPadding()
 
-        return localWidth - pad.left - pad.right
-      }
-
-      return (
-        sumChildrenSide(boxChildren, 'width')
-        + computeGapTotal(boxChildren.length, this.getGap())
-      )
+      return localWidth - pad.left - pad.right
     }
 
-    return getHighestChildSide(boxChildren, 'width')
+    return this.computeIntrinsicInnerWidth(false)
   }
 
   getInnerHeight(): number {
@@ -112,22 +130,32 @@ export class Block extends UINode {
       direction === ContentDirection.ROW
       || direction === ContentDirection.ROW_REVERSE
     const localHeight = this.styles.getLocal('height')
-    const boxChildren = this.toLayoutBoxInputs()
 
-    if (isRow) {
-      return getHighestChildSide(boxChildren, 'height')
-    }
-
-    if (localHeight !== undefined) {
+    if (!isRow && localHeight !== undefined) {
       const pad = this.getResolvedPadding()
 
       return localHeight - pad.top - pad.bottom
     }
 
-    return (
-      sumChildrenSide(boxChildren, 'height')
-      + computeGapTotal(boxChildren.length, this.getGap())
-    )
+    return this.computeIntrinsicInnerHeight(false)
+  }
+
+  override measureLayout(): void {
+    const localWidth = this.styles.getLocal('width')
+    const localHeight = this.styles.getLocal('height')
+    const pad = this.getResolvedPadding()
+
+    this.measuredWidth =
+      localWidth !== undefined
+        ? localWidth
+        : this.computeIntrinsicInnerWidth(true) + pad.left + pad.right
+    this.measuredHeight =
+      localHeight !== undefined
+        ? localHeight
+        : this.computeIntrinsicInnerHeight(true) + pad.top + pad.bottom
+    this.layoutWidth = this.measuredWidth
+    this.layoutHeight = this.measuredHeight
+    this.hasLayoutSize = true
   }
 
   parseParams(): void {
@@ -135,25 +163,34 @@ export class Block extends UINode {
     const inlineChildren = this.childrenInlines as InlineMeasurableChild[]
 
     if (bestFit !== BestFit.NONE && this.childrenTexts.length > 0) {
-      for (const child of inlineChildren) {
-        if (
-          child.isInlineBlock
-          && (
-            child.inlines === null
-            || this.context.scheduler.hasPendingFlag(child.id, DirtyFlag.Parse)
-          )
-        ) {
-          child.parseParams()
+      this.ensureInlineBlocksParsed(inlineChildren)
+
+      const pad = this.getResolvedPadding()
+      const innerWidth = this.getWidth() - pad.left - pad.right
+      const innerHeight = this.getHeight() - pad.top - pad.bottom
+
+      if (innerWidth > 0 && innerHeight > 0) {
+        const applied = this.applyBestFit({
+          mode: bestFit,
+          inlineChildren,
+          innerWidth,
+          innerHeight,
+        })
+
+        this.lastBestFitWidth = applied ? innerWidth : -1
+        this.lastBestFitHeight = applied ? innerHeight : -1
+
+        for (const child of this.childrenTexts) {
           this.context.scheduler.clearPendingFlags(child.id, DirtyFlag.Parse)
         }
-      }
-
-      this.applyBestFit(bestFit, inlineChildren)
-
-      for (const child of this.childrenTexts) {
-        this.context.scheduler.clearPendingFlags(child.id, DirtyFlag.Parse)
+      } else {
+        this.lastBestFitWidth = -1
+        this.lastBestFitHeight = -1
       }
     } else {
+      this.lastBestFitWidth = -1
+      this.lastBestFitHeight = -1
+
       for (const child of this.childrenTexts as InlineMeasurableChild[]) {
         if (child.fitFontSize !== undefined) {
           child.fitFontSize = undefined
@@ -164,8 +201,12 @@ export class Block extends UINode {
   }
 
   updateLayout(): void {
-    const width = this.getWidth()
-    const height = this.getHeight()
+    if (!this.hasLayoutSize) {
+      this.measureLayout()
+    }
+
+    const width = this.layoutWidth
+    const height = this.layoutHeight
 
     if (!width || !height) {
       console.warn(
@@ -185,6 +226,37 @@ export class Block extends UINode {
 
     if (this.autoLayout) {
       this.applyPositionFromParent()
+    }
+
+    const bestFit = this.getBestFit()
+
+    if (bestFit !== BestFit.NONE && this.childrenTexts.length > 0) {
+      const pad = this.getResolvedPadding()
+      const innerWidth = width - pad.left - pad.right
+      const innerHeight = height - pad.top - pad.bottom
+
+      if (
+        innerWidth > 0
+        && innerHeight > 0
+        && (
+          innerWidth !== this.lastBestFitWidth
+          || innerHeight !== this.lastBestFitHeight
+        )
+      ) {
+        const inlineChildren = this.childrenInlines as InlineMeasurableChild[]
+
+        this.ensureInlineBlocksParsed(inlineChildren)
+
+        const applied = this.applyBestFit({
+          mode: bestFit,
+          inlineChildren,
+          innerWidth,
+          innerHeight,
+        })
+
+        this.lastBestFitWidth = applied ? innerWidth : -1
+        this.lastBestFitHeight = applied ? innerHeight : -1
+      }
     }
 
     if (this.childrenInlines.length > 0) {
@@ -218,22 +290,34 @@ export class Block extends UINode {
       return
     }
 
-    this.childrenPos = computeBlockChildrenLayout({
-      containerWidth: this.getWidth(),
-      containerHeight: this.getHeight(),
+    const inputs = this.fillLayoutBoxInputsBuffer()
+
+    computeBlockChildrenLayout({
+      containerWidth: this.layoutWidth,
+      containerHeight: this.layoutHeight,
       padding: this.getResolvedPadding(),
       gap: this.getGap(),
       contentDirection: this.getContentDirection(),
       justifyContent: this.getJustifyContent(),
       alignItems: this.getAlignItems(),
-      children: this.toLayoutBoxInputs(),
+      children: inputs,
+      out: this.childrenPos,
     })
+
+    for (let i = 0; i < this.childrenBoxes.length; i++) {
+      const child = this.childrenBoxes[i]
+      const slot = this.childrenPos.get(child.id)
+
+      if (slot) {
+        child.applyStretchedLayoutSize(slot.width, slot.height)
+      }
+    }
   }
 
   protected computeInlinesPosition(): void {
     const pad = this.getResolvedPadding()
-    const innerWidth = this.getWidth() - pad.left - pad.right
-    const innerHeight = this.getHeight() - pad.top - pad.bottom
+    const innerWidth = this.layoutWidth - pad.left - pad.right
+    const innerHeight = this.layoutHeight - pad.top - pad.bottom
     const lines = computeInlinesLayout({
       innerWidth,
       innerHeight,
@@ -261,13 +345,138 @@ export class Block extends UINode {
     this.lines = lines
   }
 
-  private toLayoutBoxInputs(): LayoutBoxInput[] {
-    return this.childrenBoxes.map((child) => ({
-      id: child.id,
-      width: child.getWidth(),
-      height: child.getHeight(),
-      margin: child.getResolvedMargin(),
-    }))
+  private computeIntrinsicInnerWidth(useMeasured: boolean): number {
+    const direction = this.getContentDirection()
+    const isRow =
+      direction === ContentDirection.ROW
+      || direction === ContentDirection.ROW_REVERSE
+
+    if (isRow) {
+      let total = 0
+
+      for (let i = 0; i < this.childrenBoxes.length; i++) {
+        const child = this.childrenBoxes[i]
+        const margin = child.getResolvedMargin()
+        const childW = useMeasured
+          ? child.getMeasuredWidth()
+          : child.getWidth()
+
+        total += childW + margin.left + margin.right
+      }
+
+      return total + computeGapTotal(this.childrenBoxes.length, this.getGap())
+    }
+
+    let max = 0
+
+    for (let i = 0; i < this.childrenBoxes.length; i++) {
+      const child = this.childrenBoxes[i]
+      const margin = child.getResolvedMargin()
+      const childW = useMeasured
+        ? child.getMeasuredWidth()
+        : child.getWidth()
+      const candidate = childW + margin.left + margin.right
+
+      if (candidate > max) {
+        max = candidate
+      }
+    }
+
+    return max
+  }
+
+  private computeIntrinsicInnerHeight(useMeasured: boolean): number {
+    const direction = this.getContentDirection()
+    const isRow =
+      direction === ContentDirection.ROW
+      || direction === ContentDirection.ROW_REVERSE
+
+    if (isRow) {
+      let max = 0
+
+      for (let i = 0; i < this.childrenBoxes.length; i++) {
+        const child = this.childrenBoxes[i]
+        const margin = child.getResolvedMargin()
+        const childH = useMeasured
+          ? child.getMeasuredHeight()
+          : child.getHeight()
+        const candidate = childH + margin.top + margin.bottom
+
+        if (candidate > max) {
+          max = candidate
+        }
+      }
+
+      return max
+    }
+
+    let total = 0
+
+    for (let i = 0; i < this.childrenBoxes.length; i++) {
+      const child = this.childrenBoxes[i]
+      const margin = child.getResolvedMargin()
+      const childH = useMeasured
+        ? child.getMeasuredHeight()
+        : child.getHeight()
+
+      total += childH + margin.top + margin.bottom
+    }
+
+    return total + computeGapTotal(this.childrenBoxes.length, this.getGap())
+  }
+
+  private fillLayoutBoxInputsBuffer(): readonly LayoutBoxInput[] {
+    const count = this.childrenBoxes.length
+    const buffer = this.layoutBoxInputsBuffer
+
+    buffer.length = count
+
+    for (let i = 0; i < count; i++) {
+      const child = this.childrenBoxes[i]
+      const margin = child.getResolvedMargin()
+      const width = child.getMeasuredWidth()
+      const height = child.getMeasuredHeight()
+      const hasExplicitWidth = child.styles.getLocal('width') !== undefined
+      const hasExplicitHeight = child.styles.getLocal('height') !== undefined
+      const existing = buffer[i]
+
+      if (existing) {
+        existing.id = child.id
+        existing.width = width
+        existing.height = height
+        existing.margin = margin
+        existing.hasExplicitWidth = hasExplicitWidth
+        existing.hasExplicitHeight = hasExplicitHeight
+      } else {
+        buffer[i] = {
+          id: child.id,
+          width,
+          height,
+          margin,
+          hasExplicitWidth,
+          hasExplicitHeight,
+        }
+      }
+    }
+
+    return buffer
+  }
+
+  private ensureInlineBlocksParsed(
+    inlineChildren: readonly InlineMeasurableChild[],
+  ): void {
+    for (const child of inlineChildren) {
+      if (
+        child.isInlineBlock
+        && (
+          child.inlines === null
+          || this.context.scheduler.hasPendingFlag(child.id, DirtyFlag.Parse)
+        )
+      ) {
+        child.parseParams()
+        this.context.scheduler.clearPendingFlags(child.id, DirtyFlag.Parse)
+      }
+    }
   }
 
   private toInlineChildSources(): InlineChildSource[] {
@@ -284,10 +493,13 @@ export class Block extends UINode {
     }))
   }
 
-  private applyBestFit(
-    mode: typeof BestFit[keyof typeof BestFit],
-    inlineChildren: InlineMeasurableChild[],
-  ): void {
+  private applyBestFit(params: {
+    readonly mode: typeof BestFit[keyof typeof BestFit]
+    readonly inlineChildren: InlineMeasurableChild[]
+    readonly innerWidth: number
+    readonly innerHeight: number
+  }): boolean {
+    const { mode, inlineChildren, innerWidth, innerHeight } = params
     const firstText = inlineChildren.find((child) => child.isText)
     const hasMeasurableText = inlineChildren.some(
       (child) =>
@@ -303,12 +515,9 @@ export class Block extends UINode {
         }
       }
 
-      return
+      return false
     }
 
-    const pad = this.getResolvedPadding()
-    const innerWidth = this.getWidth() - pad.left - pad.right
-    const innerHeight = this.getHeight() - pad.top - pad.bottom
     const baseFontSize = firstText.getFontSize()
     const initialMultiplier =
       firstText.fitFontSize && baseFontSize > 0
@@ -353,5 +562,7 @@ export class Block extends UINode {
         }
       },
     })
+
+    return true
   }
 }

@@ -113,7 +113,7 @@ function makeTextPanelColumn(index, contentDirection) {
   for (let i = 0; i < letters.length; i ++) {
 
     const blockText = new ThreeMeshUI.Block({
-      width: 0.125,
+      width: contentDirection === 'stretch' ? undefined : 0.125,
       height: 0.125,
       borderRadius: 0.02,
       backgroundColor: new THREE.Color(colors[i]),
@@ -185,7 +185,7 @@ function makeTextPanelRow(index, contentDirection) {
 
     const blockText = new ThreeMeshUI.Block({
       width: 0.125,
-      height: 0.125,
+      height: contentDirection === 'stretch' ? undefined : 0.125,
       borderRadius: 0.02,
       backgroundColor: new THREE.Color(colors[i]),
       justifyContent: 'center',

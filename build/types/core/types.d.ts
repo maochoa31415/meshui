@@ -129,6 +129,7 @@ export interface UpdatableNode {
     readonly parentUI: UpdatableNode | null;
     readonly childrenUIs: readonly UpdatableNode[];
     parseParams(): void;
+    measureLayout?(): void;
     updateLayout(): void;
     updateInner(): void;
     onAfterUpdate(): void;

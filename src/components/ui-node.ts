@@ -63,6 +63,11 @@ export abstract class UINode
 
   protected resolvedFontAsset: FontAsset | null = null
   protected resolvedFontTexture: Texture | null = null
+  protected measuredWidth = 0
+  protected measuredHeight = 0
+  protected layoutWidth = 0
+  protected layoutHeight = 0
+  protected hasLayoutSize = false
 
   private readonly resolvedPaddingCache: MutableResolvedSpacing = {
     top: DEFAULT_PADDING,
@@ -137,6 +142,56 @@ export abstract class UINode
 
   getHeight(): number {
     return this.styles.getLocal('height') ?? 0
+  }
+
+  getMeasuredWidth(): number {
+    if (this.hasLayoutSize) {
+      return this.measuredWidth
+    }
+
+    return this.getWidth()
+  }
+
+  getMeasuredHeight(): number {
+    if (this.hasLayoutSize) {
+      return this.measuredHeight
+    }
+
+    return this.getHeight()
+  }
+
+  applyStretchedLayoutSize(
+    width: number | undefined,
+    height: number | undefined,
+  ): void {
+    if (width !== undefined) {
+      this.layoutWidth = width
+      this.hasLayoutSize = true
+    }
+
+    if (height !== undefined) {
+      this.layoutHeight = height
+      this.hasLayoutSize = true
+    }
+  }
+
+  isLayoutBoundary(): boolean {
+    if (!this.isBlock && !this.isInlineBlock) {
+      return false
+    }
+
+    return (
+      this.styles.getLocal('width') !== undefined
+      && this.styles.getLocal('height') !== undefined
+    )
+  }
+
+  getLayoutBoundaryRoot(): UINode {
+    if (!this.parentUI || this.isLayoutBoundary()) {
+      return this
+    }
+
+    return this.parentUI.getLayoutBoundaryRoot()
   }
 
   getPadding(): SpacingValue {
@@ -271,7 +326,7 @@ export abstract class UINode
     this.resolvedFontAsset = asset
     this.styles.setLocal('fontFamily', asset)
     this.requestUpdate(DirtyFlag.All)
-    this.getHighestParent().requestUpdate(DirtyFlag.Layout)
+    this.getLayoutBoundaryRoot().requestUpdate(DirtyFlag.Layout)
   }
 
   onFontTextureLoaded(texture: Texture): void {
@@ -326,8 +381,12 @@ export abstract class UINode
       this.requestUpdate(result.dirtyFlags)
     }
 
-    if (result.propagateLayoutToRoot) {
-      this.getHighestParent().requestUpdate(DirtyFlag.Layout)
+    if (result.affectsOuterBox) {
+      const target = this.parentUI ?? this
+
+      target.getLayoutBoundaryRoot().requestUpdate(DirtyFlag.Layout)
+    } else if (result.propagateLayoutToRoot) {
+      this.getLayoutBoundaryRoot().requestUpdate(DirtyFlag.Layout)
     }
   }
 
@@ -438,7 +497,7 @@ export abstract class UINode
       this.requestUpdate(DirtyFlag.Parse | DirtyFlag.Layout)
     }
 
-    this.getHighestParent().requestUpdate(DirtyFlag.Layout)
+    this.getLayoutBoundaryRoot().requestUpdate(DirtyFlag.Layout)
 
     return result
   }
@@ -465,10 +524,12 @@ export abstract class UINode
       this.requestUpdate(DirtyFlag.Parse | DirtyFlag.Layout)
     }
 
-    this.getHighestParent().requestUpdate(DirtyFlag.Layout)
+    this.getLayoutBoundaryRoot().requestUpdate(DirtyFlag.Layout)
 
     return result
   }
+
+  measureLayout(): void {}
 
   protected applyPositionFromParent(): void {
     const targetPos = this.parentUI?.childrenPos?.get(this.id)
@@ -526,6 +587,10 @@ export abstract class UINode
       this.parentUI = null
       this.styles.setParent(null)
     }
+
+    this.hasLayoutSize = false
+    this.layoutWidth = this.measuredWidth
+    this.layoutHeight = this.measuredHeight
   }
 
   private rebuildChildrenLists(): void {

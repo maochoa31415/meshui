@@ -34,21 +34,51 @@ export class InlineBlock extends Block {
       )
     }
 
-    this.inlines = [
-      {
-        width: localWidth ?? DEFAULT_INLINE_BLOCK_SIZE,
-        height: localHeight ?? DEFAULT_INLINE_BLOCK_SIZE,
-        anchor: 0,
-        offsetX: 0,
-        offsetY: 0,
-        lineBreak: LineBreakKind.POSSIBLE,
-      },
-    ]
+    const nextWidth = localWidth ?? DEFAULT_INLINE_BLOCK_SIZE
+    const nextHeight = localHeight ?? DEFAULT_INLINE_BLOCK_SIZE
+
+    if (this.inlines && this.inlines.length > 0) {
+      const box = this.inlines[0]
+
+      box.width = nextWidth
+      box.height = nextHeight
+      box.anchor = 0
+      box.lineBreak = LineBreakKind.POSSIBLE
+    } else {
+      this.inlines = [
+        {
+          width: nextWidth,
+          height: nextHeight,
+          anchor: 0,
+          offsetX: 0,
+          offsetY: 0,
+          lineBreak: LineBreakKind.POSSIBLE,
+        },
+      ]
+    }
+  }
+
+  override measureLayout(): void {
+    super.measureLayout()
+
+    if (this.measuredWidth === 0 && this.inlines && this.inlines.length > 0) {
+      this.measuredWidth = this.inlines[0].width
+      this.layoutWidth = this.measuredWidth
+    }
+
+    if (this.measuredHeight === 0 && this.inlines && this.inlines.length > 0) {
+      this.measuredHeight = this.inlines[0].height
+      this.layoutHeight = this.measuredHeight
+    }
   }
 
   override updateLayout(): void {
-    const width = this.getWidth()
-    const height = this.getHeight()
+    if (!this.hasLayoutSize) {
+      this.measureLayout()
+    }
+
+    const width = this.layoutWidth
+    const height = this.layoutHeight
 
     if (this.inlines && this.inlines.length > 0) {
       const box = this.inlines[0]

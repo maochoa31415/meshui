@@ -30,6 +30,11 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     childrenPos?: ReadonlyMap<number, BoxPosition>;
     protected resolvedFontAsset: FontAsset | null;
     protected resolvedFontTexture: Texture | null;
+    protected measuredWidth: number;
+    protected measuredHeight: number;
+    protected layoutWidth: number;
+    protected layoutHeight: number;
+    protected hasLayoutSize: boolean;
     private readonly resolvedPaddingCache;
     private readonly resolvedMarginCache;
     private readonly onHierarchyChanged;
@@ -45,6 +50,11 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     set content(value: string | undefined);
     getWidth(): number;
     getHeight(): number;
+    getMeasuredWidth(): number;
+    getMeasuredHeight(): number;
+    applyStretchedLayoutSize(width: number | undefined, height: number | undefined): void;
+    isLayoutBoundary(): boolean;
+    getLayoutBoundaryRoot(): UINode;
     getPadding(): SpacingValue;
     getResolvedPadding(): ResolvedSpacing;
     getResolvedMargin(): ResolvedSpacing;
@@ -82,6 +92,7 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     update(updateParsing?: boolean, updateLayout?: boolean, updateInner?: boolean): void;
     add(...objects: Object3D[]): this;
     remove(...objects: Object3D[]): this;
+    measureLayout(): void;
     protected applyPositionFromParent(): void;
     abstract parseParams(): void;
     abstract updateLayout(): void;

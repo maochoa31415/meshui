@@ -12,6 +12,7 @@ import { computeInlineLines } from '../src/layout/inline-layout'
 import { resolveSpacing } from '../src/layout/spacing'
 import { applyTextAlign } from '../src/layout/text-align'
 import type {
+  BoxPosition,
   InlineChildSource,
   InlineGlyph,
   InlineLine,
@@ -322,5 +323,121 @@ describe('Pure layout engine strategies (without Three.js)', () => {
     expect(beforeInlineBox).toHaveLength(2)
     expect(beforeInlineBox[0]).toHaveLength(4)
     expect(beforeInlineBox[1][0].width).toBeCloseTo(0.9)
+  })
+
+  it('stretches auto cross-axis children and aligns explicit children to START under alignItems stretch', () => {
+    // Column: innerWidth = 2 - 0.1(left) - 0.2(right) = 1.7
+    const colPositions = computeBlockChildrenLayout({
+      containerWidth: 2,
+      containerHeight: 2,
+      padding: [0.05, 0.2, 0.05, 0.1],
+      contentDirection: ContentDirection.COLUMN,
+      justifyContent: JustifyContent.START,
+      alignItems: AlignItems.STRETCH,
+      children: [
+        {
+          id: 1,
+          width: 0,
+          height: 0.3,
+          margin: [0, 0.1, 0, 0.05] as const,
+          hasExplicitWidth: false,
+          hasExplicitHeight: true,
+        },
+        {
+          id: 2,
+          width: 0.4,
+          height: 0.3,
+          margin: [0, 0, 0, 0.1] as const,
+          hasExplicitWidth: true,
+          hasExplicitHeight: true,
+        },
+      ],
+    })
+
+    // Auto child 1: stretched width = 1.7 - 0.05 - 0.1 = 1.55
+    // Center x = (0.1 - 0.2 + 0.05 - 0.1) / 2 = -0.075
+    expect(colPositions.get(1)!.width).toBeCloseTo(1.55)
+    expect(colPositions.get(1)!.height).toBeCloseTo(0.3)
+    expect(colPositions.get(1)!.x).toBeCloseTo(-0.075)
+
+    // Explicit child 2: width stays 0.4, aligned START (-1 + 0.1 + 0.1 + 0.2)
+    expect(colPositions.get(2)!.width).toBeCloseTo(0.4)
+    expect(colPositions.get(2)!.x).toBeCloseTo(-0.6)
+
+    // Row: innerHeight = 1 - 0.1(top) - 0.2(bottom) = 0.7
+    const rowPositions = computeBlockChildrenLayout({
+      containerWidth: 2,
+      containerHeight: 1,
+      padding: [0.1, 0.05, 0.2, 0.05],
+      contentDirection: ContentDirection.ROW,
+      justifyContent: JustifyContent.START,
+      alignItems: AlignItems.STRETCH,
+      children: [
+        {
+          id: 10,
+          width: 0.4,
+          height: 0,
+          margin: [0.05, 0, 0.1, 0] as const,
+          hasExplicitWidth: true,
+          hasExplicitHeight: false,
+        },
+        {
+          id: 11,
+          width: 0.4,
+          height: 0.2,
+          margin: 0,
+          hasExplicitWidth: true,
+          hasExplicitHeight: true,
+        },
+      ],
+    })
+
+    // Auto child 10: stretched height = 0.7 - 0.05 - 0.1 = 0.55
+    // Center y = (0.2 - 0.1 + 0.1 - 0.05) / 2 = 0.075
+    expect(rowPositions.get(10)!.height).toBeCloseTo(0.55)
+    expect(rowPositions.get(10)!.width).toBeCloseTo(0.4)
+    expect(rowPositions.get(10)!.y).toBeCloseTo(0.075)
+
+    // Explicit child 11: height stays 0.2, aligned to START (0.5 - 0.1 - 0.1)
+    expect(rowPositions.get(11)!.height).toBeCloseTo(0.2)
+    expect(rowPositions.get(11)!.y).toBeCloseTo(0.3)
+  })
+
+  it('reuses out Map and BoxPosition entries in-place and prunes removed IDs', () => {
+    const out = new Map<number, BoxPosition>()
+    const firstResult = computeBlockChildrenLayout({
+      containerWidth: 2,
+      containerHeight: 1,
+      padding: 0,
+      contentDirection: ContentDirection.ROW,
+      justifyContent: JustifyContent.SPACE_EVENLY,
+      alignItems: AlignItems.CENTER,
+      out,
+      children: [
+        { id: 1, width: 0.4, height: 0.2, margin: 0 },
+        { id: 2, width: 0.4, height: 0.2, margin: 0 },
+      ],
+    })
+    const pos1Ref = out.get(1)
+
+    expect(firstResult).toBe(out)
+    expect(out.size).toBe(2)
+
+    const secondResult = computeBlockChildrenLayout({
+      containerWidth: 2,
+      containerHeight: 1,
+      padding: 0,
+      contentDirection: ContentDirection.ROW,
+      justifyContent: JustifyContent.CENTER,
+      alignItems: AlignItems.CENTER,
+      out,
+      children: [{ id: 1, width: 0.4, height: 0.2, margin: 0 }],
+    })
+
+    expect(secondResult).toBe(out)
+    expect(out.size).toBe(1)
+    expect(out.has(2)).toBe(false)
+    expect(out.get(1)).toBe(pos1Ref)
+    expect(out.get(1)!.x).toBeCloseTo(0)
   })
 })

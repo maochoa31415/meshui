@@ -65,67 +65,38 @@ const JUSTIFY_SHIFT_STRATEGIES: Record<
   [JustifyContent.SPACE_EVENLY]: () => 0,
 }
 
-interface MarginDistributionParams {
+interface JustificationMarginParams {
+  readonly justifyContent: JustifyContentValue
+  readonly index: number
   readonly count: number
   readonly remainingSpace: number
   readonly reverse: 1 | -1
 }
 
-type JustifyMarginStrategy = (params: MarginDistributionParams) => number[]
+function computeJustificationMargin(
+  params: JustificationMarginParams,
+): number {
+  const { justifyContent, index, count, remainingSpace, reverse } = params
 
-function createZeroMargins(count: number): number[] {
-  return new Array<number>(count).fill(0)
-}
+  if (remainingSpace <= 0 || count <= 1) {
+    return 0
+  }
 
-const JUSTIFY_MARGIN_STRATEGIES: Record<
-  JustifyContentValue,
-  JustifyMarginStrategy
-> = {
-  [JustifyContent.START]: ({ count }) => createZeroMargins(count),
-  [JustifyContent.CENTER]: ({ count }) => createZeroMargins(count),
-  [JustifyContent.END]: ({ count }) => createZeroMargins(count),
-  [JustifyContent.SPACE_BETWEEN]: ({ count, remainingSpace, reverse }) => {
-    const margins = createZeroMargins(count)
+  if (justifyContent === JustifyContent.SPACE_BETWEEN) {
+    return ((remainingSpace / (count - 1)) * reverse) * index
+  }
 
-    if (remainingSpace > 0 && count > 1) {
-      const step = (remainingSpace / (count - 1)) * reverse
+  if (justifyContent === JustifyContent.SPACE_EVENLY) {
+    return ((remainingSpace / (count + 1)) * reverse) * (index + 1)
+  }
 
-      for (let i = 1; i < count; i++) {
-        margins[i] = step * i
-      }
-    }
+  if (justifyContent === JustifyContent.SPACE_AROUND) {
+    const step = (remainingSpace / count) * reverse
 
-    return margins
-  },
-  [JustifyContent.SPACE_EVENLY]: ({ count, remainingSpace, reverse }) => {
-    const margins = createZeroMargins(count)
+    return step / 2 + step * index
+  }
 
-    if (remainingSpace > 0 && count > 1) {
-      const step = (remainingSpace / (count + 1)) * reverse
-
-      for (let i = 0; i < count; i++) {
-        margins[i] = step * (i + 1)
-      }
-    }
-
-    return margins
-  },
-  [JustifyContent.SPACE_AROUND]: ({ count, remainingSpace, reverse }) => {
-    const margins = createZeroMargins(count)
-
-    if (remainingSpace > 0 && count > 1) {
-      const step = (remainingSpace / count) * reverse
-      const start = step / 2
-
-      margins[0] = start
-
-      for (let i = 1; i < count; i++) {
-        margins[i] = start + step * i
-      }
-    }
-
-    return margins
-  },
+  return 0
 }
 
 interface AlignOffsetParams {
@@ -135,51 +106,52 @@ interface AlignOffsetParams {
   readonly childCrossSize: number
   readonly childMargin: ResolvedSpacing
   readonly isRow: boolean
+  readonly isStretched: boolean
 }
 
 type AlignStrategy = (params: AlignOffsetParams) => number
 
-const ALIGN_STRATEGIES: Record<AlignItemsValue, AlignStrategy> = {
-  [AlignItems.CENTER]: ({
-    pad,
-    childMargin,
-    isRow,
-  }) => {
-    if (isRow) {
-      return (pad.bottom - pad.top + childMargin.bottom - childMargin.top) / 2
-    }
-
-    return (pad.left - pad.right + childMargin.left - childMargin.right) / 2
-  },
-  [AlignItems.STRETCH]: ({
-    pad,
-    childMargin,
-    isRow,
-  }) => {
-    if (isRow) {
-      return (pad.bottom - pad.top + childMargin.bottom - childMargin.top) / 2
-    }
-
-    return (pad.left - pad.right + childMargin.left - childMargin.right) / 2
-  },
-  [AlignItems.START]: ({
+function alignStart(params: AlignOffsetParams): number {
+  const {
     containerWidth,
     containerHeight,
     pad,
     childCrossSize,
     childMargin,
     isRow,
-  }) => {
-    if (isRow) {
-      const topEdge = containerHeight / 2 - pad.top
+  } = params
 
-      return topEdge - childCrossSize / 2 - childMargin.top
+  if (isRow) {
+    const topEdge = containerHeight / 2 - pad.top
+
+    return topEdge - childCrossSize / 2 - childMargin.top
+  }
+
+  const leftEdge = -containerWidth / 2 + pad.left
+
+  return leftEdge + childCrossSize / 2 + childMargin.left
+}
+
+function alignCenter(params: AlignOffsetParams): number {
+  const { pad, childMargin, isRow } = params
+
+  if (isRow) {
+    return (pad.bottom - pad.top + childMargin.bottom - childMargin.top) / 2
+  }
+
+  return (pad.left - pad.right + childMargin.left - childMargin.right) / 2
+}
+
+const ALIGN_STRATEGIES: Record<AlignItemsValue, AlignStrategy> = {
+  [AlignItems.CENTER]: alignCenter,
+  [AlignItems.STRETCH]: (params) => {
+    if (params.isStretched) {
+      return alignCenter(params)
     }
 
-    const leftEdge = -containerWidth / 2 + pad.left
-
-    return leftEdge + childCrossSize / 2 + childMargin.left
+    return alignStart(params)
   },
+  [AlignItems.START]: alignStart,
   [AlignItems.END]: ({
     containerWidth,
     containerHeight,
@@ -219,21 +191,26 @@ function getPrimaryStartPos(params: {
     : -containerHeight / 2 + pad.bottom
 }
 
-function getPrimaryMargins(params: {
-  readonly margin: ResolvedSpacing
-  readonly config: DirectionConfig
-}): { readonly start: number; readonly end: number } {
-  const { margin, config } = params
-
+function getPrimaryMarginStart(
+  margin: ResolvedSpacing,
+  config: DirectionConfig,
+): number {
   if (config.isRow) {
-    return config.reverse === 1
-      ? { start: margin.left, end: margin.right }
-      : { start: margin.right, end: margin.left }
+    return config.reverse === 1 ? margin.left : margin.right
   }
 
-  return config.reverse === -1
-    ? { start: margin.top, end: margin.bottom }
-    : { start: margin.bottom, end: margin.top }
+  return config.reverse === -1 ? margin.top : margin.bottom
+}
+
+function getPrimaryMarginEnd(
+  margin: ResolvedSpacing,
+  config: DirectionConfig,
+): number {
+  if (config.isRow) {
+    return config.reverse === 1 ? margin.right : margin.left
+  }
+
+  return config.reverse === -1 ? margin.bottom : margin.top
 }
 
 const SCRATCH_CHILD_MARGIN: MutableResolvedSpacing = {
@@ -249,6 +226,8 @@ const SCRATCH_CONTAINER_PAD: MutableResolvedSpacing = {
   bottom: 0,
   left: 0,
 }
+
+const ACTIVE_CHILD_IDS = new Set<number>()
 
 export function computeGapTotal(count: number, gap: number): number {
   return count > 1 ? gap * (count - 1) : 0
@@ -306,10 +285,13 @@ export function computeBlockChildrenLayout(
     justifyContent,
     alignItems,
     children,
+    out,
   } = params
-  const positions = new Map<number, BoxPosition>()
+  const positions = out ?? new Map<number, BoxPosition>()
 
   if (children.length === 0) {
+    positions.clear()
+
     return positions
   }
 
@@ -320,6 +302,7 @@ export function computeBlockChildrenLayout(
   const innerWidth = containerWidth - pad.left - pad.right
   const innerHeight = containerHeight - pad.top - pad.bottom
   const innerPrimary = config.isRow ? innerWidth : innerHeight
+  const isStretchMode = alignItems === AlignItems.STRETCH
 
   let cursor = getPrimaryStartPos({
     containerWidth,
@@ -336,25 +319,42 @@ export function computeBlockChildrenLayout(
       child.margin,
       SCRATCH_CHILD_MARGIN,
     )
-    const primaryMargin = getPrimaryMargins({
-      margin: resolvedMargin,
-      config,
-    })
+    const marginStart = getPrimaryMarginStart(resolvedMargin, config)
+    const marginEnd = getPrimaryMarginEnd(resolvedMargin, config)
 
-    usedChildrenSpace +=
-      childPrimary + primaryMargin.start + primaryMargin.end
+    usedChildrenSpace += childPrimary + marginStart + marginEnd
 
     if (i > 0 && gap !== 0) {
       cursor += gap * config.reverse
     }
 
-    cursor += primaryMargin.start * config.reverse
+    cursor += marginStart * config.reverse
 
-    const pos: BoxPosition = { x: 0, y: 0 }
+    let pos = positions.get(child.id)
+
+    if (!pos) {
+      pos = { x: 0, y: 0 }
+      positions.set(child.id, pos)
+    }
 
     pos[config.primaryAxis] = cursor + (childPrimary / 2) * config.reverse
-    positions.set(child.id, pos)
-    cursor += config.reverse * (childPrimary + primaryMargin.end)
+    cursor += config.reverse * (childPrimary + marginEnd)
+  }
+
+  if (positions.size > children.length) {
+    ACTIVE_CHILD_IDS.clear()
+
+    for (let i = 0; i < children.length; i++) {
+      ACTIVE_CHILD_IDS.add(children[i].id)
+    }
+
+    for (const id of positions.keys()) {
+      if (!ACTIVE_CHILD_IDS.has(id)) {
+        positions.delete(id)
+      }
+    }
+
+    ACTIVE_CHILD_IDS.clear()
   }
 
   const usedSpace = usedChildrenSpace + computeGapTotal(children.length, gap)
@@ -362,28 +362,50 @@ export function computeBlockChildrenLayout(
   const shiftStrategy =
     JUSTIFY_SHIFT_STRATEGIES[justifyContent]
     ?? JUSTIFY_SHIFT_STRATEGIES[JustifyContent.START]
-  const marginStrategy =
-    JUSTIFY_MARGIN_STRATEGIES[justifyContent]
-    ?? JUSTIFY_MARGIN_STRATEGIES[JustifyContent.START]
   const justificationShift = shiftStrategy(remainingSpace) * config.reverse
-  const justificationMargins = marginStrategy({
-    count: children.length,
-    remainingSpace,
-    reverse: config.reverse,
-  })
   const alignStrategy =
     ALIGN_STRATEGIES[alignItems] ?? ALIGN_STRATEGIES[AlignItems.CENTER]
 
   for (let i = 0; i < children.length; i++) {
     const child = children[i]
     const pos = positions.get(child.id)!
-    const childCrossSize = config.isRow ? child.height : child.width
     const resolvedMargin = toResolvedSpacing(
       child.margin,
       SCRATCH_CHILD_MARGIN,
     )
+    const justifyMargin = computeJustificationMargin({
+      justifyContent,
+      index: i,
+      count: children.length,
+      remainingSpace,
+      reverse: config.reverse,
+    })
 
-    pos[config.primaryAxis] += justificationShift + justificationMargins[i]
+    let effectiveWidth = child.width
+    let effectiveHeight = child.height
+    let isStretched = false
+
+    if (isStretchMode) {
+      if (config.isRow && child.hasExplicitHeight === false) {
+        effectiveHeight = Math.max(
+          0,
+          innerHeight - resolvedMargin.top - resolvedMargin.bottom,
+        )
+        isStretched = true
+      } else if (!config.isRow && child.hasExplicitWidth === false) {
+        effectiveWidth = Math.max(
+          0,
+          innerWidth - resolvedMargin.left - resolvedMargin.right,
+        )
+        isStretched = true
+      }
+    }
+
+    const childCrossSize = config.isRow ? effectiveHeight : effectiveWidth
+
+    pos.width = effectiveWidth
+    pos.height = effectiveHeight
+    pos[config.primaryAxis] += justificationShift + justifyMargin
     pos[config.secondaryAxis] = alignStrategy({
       containerWidth,
       containerHeight,
@@ -391,6 +413,7 @@ export function computeBlockChildrenLayout(
       childCrossSize,
       childMargin: resolvedMargin,
       isRow: config.isRow,
+      isStretched,
     })
   }
 

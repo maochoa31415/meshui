@@ -5,10 +5,14 @@ export interface LayoutBoxInput {
     readonly width: number;
     readonly height: number;
     readonly margin: SpacingValue | ResolvedSpacing;
+    readonly hasExplicitWidth?: boolean;
+    readonly hasExplicitHeight?: boolean;
 }
 export interface BoxPosition {
     x: number;
     y: number;
+    width?: number;
+    height?: number;
 }
 export interface BlockLayoutParams {
     readonly containerWidth: number;
@@ -19,6 +23,7 @@ export interface BlockLayoutParams {
     readonly justifyContent: JustifyContentValue;
     readonly alignItems: AlignItemsValue;
     readonly children: readonly LayoutBoxInput[];
+    readonly out?: Map<number, BoxPosition>;
 }
 export interface InlineGlyph {
     width: number;

@@ -15,18 +15,25 @@ export declare class Block extends UINode {
     readonly frame: Frame;
     childrenPos: Map<number, BoxPosition>;
     lines: InlineLinesResult | undefined;
+    private readonly layoutBoxInputsBuffer;
+    private lastBestFitWidth;
+    private lastBestFitHeight;
     constructor(options?: BlockOptions);
     getWidth(): number;
     getHeight(): number;
     getInnerWidth(): number;
     getInnerHeight(): number;
+    measureLayout(): void;
     parseParams(): void;
     updateLayout(): void;
     updateInner(): void;
     dispose(): void;
     protected computeChildrenPosition(): void;
     protected computeInlinesPosition(): void;
-    private toLayoutBoxInputs;
+    private computeIntrinsicInnerWidth;
+    private computeIntrinsicInnerHeight;
+    private fillLayoutBoxInputsBuffer;
+    private ensureInlineBlocksParsed;
     private toInlineChildSources;
     private applyBestFit;
 }

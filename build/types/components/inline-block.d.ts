@@ -9,6 +9,7 @@ export declare class InlineBlock extends Block {
     inlines: InlineGlyph[] | null;
     constructor(options?: InlineBlockOptions);
     parseParams(): void;
+    measureLayout(): void;
     updateLayout(): void;
     updateInner(): void;
 }

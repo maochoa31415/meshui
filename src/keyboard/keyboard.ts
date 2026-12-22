@@ -125,6 +125,14 @@ export class Keyboard extends UINode {
 
   parseParams(): void {}
 
+  override measureLayout(): void {
+    this.measuredWidth = this.styles.getLocal('width') ?? 0
+    this.measuredHeight = this.styles.getLocal('height') ?? 0
+    this.layoutWidth = this.measuredWidth
+    this.layoutHeight = this.measuredHeight
+    this.hasLayoutSize = true
+  }
+
   updateLayout(): void {
     if (this.autoLayout) {
       this.applyPositionFromParent()

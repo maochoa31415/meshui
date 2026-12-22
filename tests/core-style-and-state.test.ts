@@ -168,4 +168,120 @@ describe('Core StyleStore, StateController and isolated UIContext', () => {
 
     block.dispose()
   })
+
+  it('distinguishes outer-box style changes from inner-layout style changes', () => {
+    const store = new StyleStore()
+    const blockKind = { isBlock: true, isInlineBlock: false, isText: false }
+    const innerChange = store.apply({
+      input: { padding: 0.05, gap: 0.02, justifyContent: 'center' },
+      nodeKind: blockKind,
+    })
+    const widthChange = store.apply({
+      input: { width: 1.2 },
+      nodeKind: blockKind,
+    })
+    const marginChange = store.apply({
+      input: { margin: [0.02, 0.04] },
+      nodeKind: blockKind,
+    })
+
+    expect(innerChange.affectsOuterBox).toBe(false)
+    expect(widthChange.affectsOuterBox).toBe(true)
+    expect(marginChange.affectsOuterBox).toBe(true)
+  })
+
+  it('runs DirtyFlag.Visual updates directly without traversing ancestor roots', () => {
+    const ctx = createUIContext()
+    const root = new Block({ context: ctx, width: 2, height: 1 })
+    const mid = new Block({ context: ctx, width: 1, height: 0.6 })
+    const leaf = new Block({ context: ctx, width: 0.4, height: 0.2 })
+
+    mid.add(leaf)
+    root.add(mid)
+    ctx.update()
+
+    const rootLayoutSpy = vi.spyOn(root, 'updateLayout')
+    const midLayoutSpy = vi.spyOn(mid, 'updateLayout')
+    const leafInnerSpy = vi.spyOn(leaf, 'updateInner')
+    const leafAfterSpy = vi.fn()
+    const rootAfterSpy = vi.fn()
+
+    leaf.onAfterUpdate = leafAfterSpy
+    root.onAfterUpdate = rootAfterSpy
+
+    const rootChildren = root.childrenUIs
+    const childrenGetterSpy = vi.fn(() => rootChildren)
+
+    Object.defineProperty(root, 'childrenUIs', {
+      configurable: true,
+      get: childrenGetterSpy,
+    })
+
+    leaf.set({ backgroundOpacity: 0.35 })
+    ctx.update()
+
+    expect(leafInnerSpy).toHaveBeenCalledTimes(1)
+    expect(leafAfterSpy).toHaveBeenCalledTimes(1)
+    expect(rootLayoutSpy).not.toHaveBeenCalled()
+    expect(midLayoutSpy).not.toHaveBeenCalled()
+    expect(rootAfterSpy).not.toHaveBeenCalled()
+    expect(childrenGetterSpy).not.toHaveBeenCalled()
+
+    root.dispose()
+  })
+
+  it('invokes measureLayout post-order before updateLayout pre-order in UpdateScheduler', () => {
+    const ctx = createUIContext()
+    const order: string[] = []
+    const root = new Block({ context: ctx, width: 1, height: 1 })
+    const child = new Block({ context: ctx, width: 0.4, height: 0.4 })
+
+    root.add(child)
+    ctx.update()
+
+    const rootNode = root as unknown as {
+      measureLayout: () => void
+      updateLayout: () => void
+    }
+    const childNode = child as unknown as {
+      measureLayout: () => void
+      updateLayout: () => void
+    }
+
+    rootNode.measureLayout = () => order.push('measure:root')
+    childNode.measureLayout = () => order.push('measure:child')
+    vi.spyOn(rootNode, 'updateLayout').mockImplementation(() => {
+      order.push('arrange:root')
+    })
+    vi.spyOn(childNode, 'updateLayout').mockImplementation(() => {
+      order.push('arrange:child')
+    })
+
+    root.requestUpdate(DirtyFlag.Layout)
+    ctx.update()
+
+    expect(order).toEqual([
+      'measure:child',
+      'measure:root',
+      'arrange:root',
+      'arrange:child',
+    ])
+
+    root.dispose()
+  })
+
+  it('ignores requestUpdate on disposed nodes without leaking pendingFlags', () => {
+    const ctx = createUIContext()
+    const disposed = new Block({ context: ctx, width: 1, height: 1 })
+
+    ctx.update()
+    disposed.dispose()
+
+    disposed.requestUpdate(DirtyFlag.Layout)
+    ctx.update()
+
+    expect(ctx.scheduler.hasPendingFlag(disposed.id, DirtyFlag.Layout)).toBe(
+      false,
+    )
+  })
 })

@@ -12,6 +12,7 @@ import type {
 export interface StyleApplyResult {
   readonly dirtyFlags: number
   readonly propagateLayoutToRoot: boolean
+  readonly affectsOuterBox: boolean
   readonly fontFamilyChanged: boolean
   readonly fontTextureChanged: boolean
   readonly hasChanges: boolean
@@ -90,6 +91,7 @@ export class StyleStore {
       return {
         dirtyFlags: DirtyFlag.None,
         propagateLayoutToRoot: false,
+        affectsOuterBox: false,
         fontFamilyChanged: false,
         fontTextureChanged: false,
         hasChanges: false,
@@ -98,6 +100,7 @@ export class StyleStore {
 
     let dirtyFlags: number = DirtyFlag.None
     let propagateLayoutToRoot = false
+    let affectsOuterBox = false
     let fontFamilyChanged = false
     let fontTextureChanged = false
     let hasChanges = false
@@ -136,6 +139,10 @@ export class StyleStore {
         propagateLayoutToRoot = true
       }
 
+      if (key === 'width' || key === 'height' || key === 'margin') {
+        affectsOuterBox = true
+      }
+
       if (
         descriptor.parseOnText
         && (nodeKind.isText || descriptor.inheritable)
@@ -161,6 +168,7 @@ export class StyleStore {
     return {
       dirtyFlags,
       propagateLayoutToRoot,
+      affectsOuterBox,
       fontFamilyChanged,
       fontTextureChanged,
       hasChanges,

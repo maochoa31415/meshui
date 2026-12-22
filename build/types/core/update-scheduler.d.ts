@@ -5,8 +5,11 @@ export interface RequestUpdateParams {
 }
 export declare class UpdateScheduler {
     private readonly components;
+    private readonly componentsById;
     private readonly pendingFlags;
     private readonly activeTransitions;
+    private readonly visualNodesBuffer;
+    private readonly dirtyRootsBuffer;
     private lastTickMs;
     register(node: UpdatableNode): void;
     unregister(node: UpdatableNode): void;
@@ -17,8 +20,12 @@ export declare class UpdateScheduler {
     requestUpdate(params: RequestUpdateParams): void;
     update(deltaSeconds?: number): void;
     get registeredCount(): number;
+    private markSubtreeDirty;
+    private runVisualFastPath;
+    private collectDirtyRoots;
     private stepActiveTransitions;
     private resolveDeltaSeconds;
     private traverseParsing;
+    private traverseMeasure;
     private traverseUpdates;
 }
