@@ -229,6 +229,26 @@ const SCRATCH_CONTAINER_PAD: MutableResolvedSpacing = {
 
 const ACTIVE_CHILD_IDS = new Set<number>()
 
+export interface ClampDimensionParams {
+  readonly value: number
+  readonly min?: number
+  readonly max?: number
+}
+
+export function clampDimension(params: ClampDimensionParams): number {
+  let result = params.value
+
+  if (params.max !== undefined && result > params.max) {
+    result = params.max
+  }
+
+  if (params.min !== undefined && result < params.min) {
+    result = params.min
+  }
+
+  return Math.max(0, result)
+}
+
 export function computeGapTotal(count: number, gap: number): number {
   return count > 1 ? gap * (count - 1) : 0
 }
@@ -387,17 +407,29 @@ export function computeBlockChildrenLayout(
 
     if (isStretchMode) {
       if (config.isRow && child.hasExplicitHeight === false) {
-        effectiveHeight = Math.max(
+        const stretched = Math.max(
           0,
           innerHeight - resolvedMargin.top - resolvedMargin.bottom,
         )
-        isStretched = true
+
+        effectiveHeight = clampDimension({
+          value: stretched,
+          min: child.minHeight,
+          max: child.maxHeight,
+        })
+        isStretched = effectiveHeight >= stretched
       } else if (!config.isRow && child.hasExplicitWidth === false) {
-        effectiveWidth = Math.max(
+        const stretched = Math.max(
           0,
           innerWidth - resolvedMargin.left - resolvedMargin.right,
         )
-        isStretched = true
+
+        effectiveWidth = clampDimension({
+          value: stretched,
+          min: child.minWidth,
+          max: child.maxWidth,
+        })
+        isStretched = effectiveWidth >= stretched
       }
     }
 

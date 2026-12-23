@@ -284,4 +284,27 @@ describe('Core StyleStore, StateController and isolated UIContext', () => {
       false,
     )
   })
+
+  it('registers min/max size constraints as outer-box layout properties', () => {
+    const store = new StyleStore()
+    const blockKind = { isBlock: true, isInlineBlock: false, isText: false }
+    const result = store.apply({
+      input: {
+        minWidth: 0.2,
+        maxWidth: 1.5,
+        minHeight: 0.1,
+        maxHeight: 0.9,
+      },
+      nodeKind: blockKind,
+    })
+
+    expect(result.hasChanges).toBe(true)
+    expect(result.dirtyFlags & DirtyFlag.Layout).toBe(DirtyFlag.Layout)
+    expect(result.propagateLayoutToRoot).toBe(true)
+    expect(result.affectsOuterBox).toBe(true)
+    expect(store.get('minWidth')).toBeCloseTo(0.2)
+    expect(store.get('maxWidth')).toBeCloseTo(1.5)
+    expect(store.get('minHeight')).toBeCloseTo(0.1)
+    expect(store.get('maxHeight')).toBeCloseTo(0.9)
+  })
 })

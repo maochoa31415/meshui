@@ -30,7 +30,11 @@ const toolbar = new Block({
 | `justifyContent` | `'start'`, `'center'`, `'end'`, `'space-between'`, `'space-around'`, `'space-evenly'` | `'start'` |
 | `alignItems` | `'start'`, `'center'`, `'end'`, `'stretch'` | `'center'` |
 | `gap` | `number` (world units between consecutive child boxes) | `0` |
-| `width` / `height` | `number \| undefined` (auto-sizes from children when omitted) | `undefined` |
+| `width` / `height` | `number \| undefined` (auto-sizes from child boxes and inline content when omitted) | `undefined` |
+| `minWidth` / `maxWidth` | `number \| undefined` (border-box width bounds; `minWidth` wins over `maxWidth`) | `undefined` |
+| `minHeight` / `maxHeight` | `number \| undefined` (border-box height bounds; `minHeight` wins over `maxHeight`) | `undefined` |
+
+> **Auto-Sizing (*Hug Content*) & Mixed Flow:** Omitting `width` and/or `height` lets a `Block` wrap its `Text` and `InlineBlock` children automatically (pair `maxWidth` with omitted `width`/`height` for tooltips that stay narrow for short text and wrap long text). Mixing `Block` and inline children in the same `Block` lays out contiguous inline runs alongside child boxes in insertion order without overlap.
 
 ### Per-Side Spacing (`padding` and `margin`)
 

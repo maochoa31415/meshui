@@ -623,7 +623,7 @@ describe('Block, InlineBlock, Text and layout lifecycle', () => {
     })
 
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const column = new Block({
+    const autoColumn = new Block({
       context,
       padding: [0.02, 0.05],
       contentDirection: 'column',
@@ -632,7 +632,26 @@ describe('Block, InlineBlock, Text and layout lifecycle', () => {
       fontTexture: texture,
     })
     const wideSibling = new Block({ context, width: 0.8, height: 0.2 })
-    const stretchedChild = new Block({
+    const stretchedAutoChild = new Block({
+      context,
+      height: 0.2,
+      margin: [0, 0.04],
+      padding: 0.01,
+    })
+
+    stretchedAutoChild.add(new Text({ context, content: 'OK', fontSize: 0.05 }))
+    autoColumn.add(wideSibling, stretchedAutoChild)
+
+    const fixedColumn = new Block({
+      context,
+      width: 0.9,
+      padding: [0.02, 0.05],
+      contentDirection: 'column',
+      alignItems: 'stretch',
+      fontFamily: 'StretchFont',
+      fontTexture: texture,
+    })
+    const stretchedBestFitChild = new Block({
       context,
       height: 0.2,
       margin: [0, 0.04],
@@ -640,24 +659,29 @@ describe('Block, InlineBlock, Text and layout lifecycle', () => {
       bestFit: 'shrink',
       whiteSpace: 'nowrap',
     })
-    const stretchedLabel = new Text({
-      context,
-      content: 'Long stretched button label that must shrink',
-      fontSize: 0.08,
-    })
 
-    stretchedChild.add(stretchedLabel)
-    column.add(wideSibling, stretchedChild)
+    stretchedBestFitChild.add(
+      new Text({
+        context,
+        content: 'Long stretched button label that must shrink',
+        fontSize: 0.08,
+      }),
+    )
+    fixedColumn.add(stretchedBestFitChild)
     context.update()
 
-    // Inner width = 0.8 (from wideSibling); minus [0, 0.04] margins = 0.72
-    expect(stretchedChild.getWidth()).toBeCloseTo(0.72)
-    expect(stretchedChild.frame.scale.x).toBeCloseTo(0.72)
-    expect(stretchedChild.lines!.width).toBeLessThanOrEqual(0.70)
+    // Auto column innerWidth = 0.8 (from wideSibling); minus [0, 0.04] = 0.72
+    expect(stretchedAutoChild.getWidth()).toBeCloseTo(0.72)
+    expect(stretchedAutoChild.frame.scale.x).toBeCloseTo(0.72)
+
+    // Fixed column innerWidth = 0.8; bestFit shrinks nowrap text inside 0.70
+    expect(stretchedBestFitChild.getWidth()).toBeCloseTo(0.72)
+    expect(stretchedBestFitChild.lines!.width).toBeLessThanOrEqual(0.70)
     expect(warnSpy).not.toHaveBeenCalled()
 
     warnSpy.mockRestore()
-    column.dispose()
+    autoColumn.dispose()
+    fixedColumn.dispose()
   })
 
   it('isolates internal updates at fixed-size Layout Boundaries without relayouting siblings', () => {
@@ -819,5 +843,277 @@ describe('Block, InlineBlock, Text and layout lifecycle', () => {
     autoChild.dispose()
     stretchHost.dispose()
     container.dispose()
+  })
+
+  it('auto-sizes Block around inline Text and InlineBlock content with min/max constraints', () => {
+    const context = createUIContext()
+    const texture = new Texture()
+
+    context.fonts.addFont({
+      name: 'HugContentFont',
+      json: robotoJson as unknown as FontJson,
+      texture,
+    })
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    // 1. Hug-content chip (both width & height omitted)
+    const chip = new Block({
+      context,
+      padding: [0.02, 0.04],
+      fontFamily: 'HugContentFont',
+      fontTexture: texture,
+      fontSize: 0.06,
+    })
+
+    chip.add(
+      new InlineBlock({ context, width: 0.1, height: 0.1 }),
+      new Text({ context, content: ' Online' }),
+    )
+
+    // 2. Fixed-width, auto-height multiline card
+    const card = new Block({
+      context,
+      width: 0.5,
+      padding: 0.03,
+      fontFamily: 'HugContentFont',
+      fontTexture: texture,
+      fontSize: 0.06,
+    })
+
+    card.add(
+      new Text({
+        context,
+        content: 'Auto-height card wraps long paragraph text cleanly.',
+      }),
+    )
+
+    // 3. Tooltip with maxWidth (short text stays narrow, long text wraps)
+    const shortTooltip = new Block({
+      context,
+      maxWidth: 0.5,
+      padding: 0.02,
+      fontFamily: 'HugContentFont',
+      fontTexture: texture,
+      fontSize: 0.06,
+    })
+    const longTooltip = new Block({
+      context,
+      maxWidth: 0.5,
+      padding: 0.02,
+      fontFamily: 'HugContentFont',
+      fontTexture: texture,
+      fontSize: 0.06,
+    })
+
+    shortTooltip.add(new Text({ context, content: 'Hi' }))
+    longTooltip.add(
+      new Text({
+        context,
+        content: 'This tooltip message is long enough to wrap across lines.',
+      }),
+    )
+
+    // 4. Stretch child capped by maxWidth
+    const stretchCol = new Block({
+      context,
+      width: 1.2,
+      height: 0.5,
+      contentDirection: 'column',
+      alignItems: 'stretch',
+    })
+    const cappedChild = new Block({
+      context,
+      height: 0.2,
+      maxWidth: 0.5,
+    })
+
+    stretchCol.add(cappedChild)
+    context.update()
+
+    // Chip hugs inline width & height + padding without warnings
+    expect(chip.getWidth()).toBeGreaterThan(0.25)
+    expect(chip.getHeight()).toBeGreaterThanOrEqual(0.14)
+    expect(chip.frame.scale.x).toBeCloseTo(chip.getWidth())
+    expect(chip.frame.scale.y).toBeCloseTo(chip.getHeight())
+
+    // Auto-height card grows to hold wrapped lines
+    expect(card.getWidth()).toBeCloseTo(0.5)
+    expect(card.lines!.length).toBeGreaterThan(1)
+    expect(card.getHeight()).toBeCloseTo(card.lines!.height + 0.06)
+
+    // Short tooltip stays narrower than maxWidth; long tooltip clamps to 0.5
+    expect(shortTooltip.getWidth()).toBeLessThan(0.25)
+    expect(longTooltip.getWidth()).toBeLessThanOrEqual(0.5)
+    expect(longTooltip.lines!.length).toBeGreaterThan(1)
+    expect(longTooltip.getHeight()).toBeGreaterThan(shortTooltip.getHeight())
+
+    // Stretched child respects maxWidth
+    expect(cappedChild.getWidth()).toBeCloseTo(0.5)
+    expect(warnSpy).not.toHaveBeenCalled()
+
+    warnSpy.mockRestore()
+    chip.dispose()
+    card.dispose()
+    shortTooltip.dispose()
+    longTooltip.dispose()
+    stretchCol.dispose()
+  })
+
+  it('lays out mixed Block and inline children in insertion order via Anonymous Inline Runs', () => {
+    const context = createUIContext()
+    const texture = new Texture()
+
+    context.fonts.addFont({
+      name: 'MixedFlowFont',
+      json: robotoJson as unknown as FontJson,
+      texture,
+    })
+
+    // 1. Mixed column: Text('Title') -> Block(body) -> Text('Footer')
+    const mixedCol = new Block({
+      context,
+      width: 1.0,
+      padding: 0.04,
+      gap: 0.05,
+      contentDirection: 'column',
+      alignItems: 'center',
+      fontFamily: 'MixedFlowFont',
+      fontTexture: texture,
+      fontSize: 0.06,
+    })
+    const titleText = new Text({ context, content: 'Title' })
+    const bodyBlock = new Block({ context, width: 0.6, height: 0.2 })
+    const footerText = new Text({ context, content: 'Footer' })
+
+    mixedCol.add(titleText, bodyBlock, footerText)
+
+    // 2. Mixed row: Text('Icon:') + InlineBlock -> Block(action)
+    const mixedRow = new Block({
+      context,
+      padding: 0.02,
+      gap: 0.05,
+      contentDirection: 'row',
+      alignItems: 'center',
+      fontFamily: 'MixedFlowFont',
+      fontTexture: texture,
+      fontSize: 0.05,
+    })
+    const rowLabel = new Text({ context, content: 'Icon:' })
+    const rowIcon = new InlineBlock({ context, width: 0.12, height: 0.12 })
+    const actionBox = new Block({ context, width: 0.3, height: 0.2 })
+
+    mixedRow.add(rowLabel, rowIcon, actionBox)
+    context.update()
+
+    const titleY = titleText.inlines![0].offsetY
+    const footerY = footerText.inlines![0].offsetY
+
+    // Title sits strictly above bodyBlock, and footer sits strictly below it
+    expect(titleY).toBeGreaterThan(bodyBlock.position.y + 0.1)
+    expect(footerY).toBeLessThan(bodyBlock.position.y - 0.1)
+    // Auto height includes body (0.2) + 2 gaps (0.1) + padding (0.08) + runs
+    expect(mixedCol.getHeight()).toBeGreaterThan(0.5)
+
+    // In mixed row, inline run (rowLabel + rowIcon) sits strictly left of box
+    expect(rowIcon.position.x + 0.06).toBeLessThan(actionBox.position.x - 0.15)
+    expect(mixedRow.getWidth()).toBeGreaterThan(0.5)
+
+    mixedCol.dispose()
+    mixedRow.dispose()
+  })
+
+  it('clamps InlineBlock inlines with min/max, resyncs stretched mixed Blocks, and supports sync mixed sizing', () => {
+    const context = createUIContext()
+    const texture = new Texture()
+
+    context.fonts.addFont({
+      name: 'P2aEdgeFont',
+      json: robotoJson as unknown as FontJson,
+      texture,
+    })
+
+    // 1. InlineBlock clamps both inlines[0] and frame dimensions via min/max
+    const inlineHost = new Block({
+      context,
+      width: 1.5,
+      height: 0.5,
+      fontFamily: 'P2aEdgeFont',
+      fontTexture: texture,
+    })
+    const clampedIcon = new InlineBlock({
+      context,
+      width: 0.5,
+      height: 0.1,
+      maxWidth: 0.2,
+      minHeight: 0.25,
+    })
+
+    inlineHost.add(clampedIcon)
+    context.update()
+
+    expect(clampedIcon.inlines![0].width).toBeCloseTo(0.2)
+    expect(clampedIcon.getWidth()).toBeCloseTo(0.2)
+    expect(clampedIcon.inlines![0].height).toBeCloseTo(0.25)
+    expect(clampedIcon.getHeight()).toBeCloseTo(0.25)
+
+    // 2. Stretched mixed Block re-measures runs without overlap
+    const outerCol = new Block({
+      context,
+      width: 0.45,
+      padding: 0.02,
+      contentDirection: 'column',
+      alignItems: 'stretch',
+      fontFamily: 'P2aEdgeFont',
+      fontTexture: texture,
+      fontSize: 0.05,
+    })
+    const stretchedMixed = new Block({
+      context,
+      padding: 0.02,
+      gap: 0.04,
+      contentDirection: 'column',
+      alignItems: 'center',
+    })
+    const longHeader = new Text({
+      context,
+      content: 'Long mixed header that wraps when stretched narrower',
+    })
+    const innerBox = new Block({ context, width: 0.2, height: 0.12 })
+
+    stretchedMixed.add(longHeader, innerBox)
+    outerCol.add(stretchedMixed)
+    context.update()
+
+    const lowestHeaderY = Math.min(
+      ...longHeader.inlines!.map((g) => g.offsetY),
+    )
+
+    expect(stretchedMixed.getWidth()).toBeCloseTo(0.41)
+    expect(lowestHeaderY).toBeGreaterThan(innerBox.position.y + 0.06)
+
+    // 3. Sync getHeight() before update() accounts for mixed run + box + gap
+    const syncMixed = new Block({
+      context,
+      width: 1.0,
+      padding: 0.02,
+      gap: 0.05,
+      contentDirection: 'column',
+      fontFamily: 'P2aEdgeFont',
+      fontTexture: texture,
+      fontSize: 0.05,
+    })
+    const syncText = new Text({ context, content: 'Sync' })
+    const syncBox = new Block({ context, width: 0.4, height: 0.2 })
+
+    syncMixed.add(syncText, syncBox)
+    syncText.parseParams()
+
+    // Height must exceed box (0.2) + gap (0.05) + padding (0.04) = 0.29
+    expect(syncMixed.getHeight()).toBeGreaterThan(0.29)
+
+    inlineHost.dispose()
+    outerCol.dispose()
+    syncMixed.dispose()
   })
 })

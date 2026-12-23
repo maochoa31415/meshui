@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { computeBlockChildrenLayout } from '../src/layout/block-layout'
+import {
+  clampDimension,
+  computeBlockChildrenLayout,
+} from '../src/layout/block-layout'
 import {
   AlignItems,
   ContentDirection,
@@ -439,5 +442,51 @@ describe('Pure layout engine strategies (without Three.js)', () => {
     expect(out.has(2)).toBe(false)
     expect(out.get(1)).toBe(pos1Ref)
     expect(out.get(1)!.x).toBeCloseTo(0)
+  })
+
+  it('clamps dimensions with CSS min-over-max precedence and constrains stretch', () => {
+    expect(clampDimension({ value: 0.5, min: 0.2, max: 0.8 })).toBeCloseTo(0.5)
+    expect(clampDimension({ value: 0.1, min: 0.2, max: 0.8 })).toBeCloseTo(0.2)
+    expect(clampDimension({ value: 1.2, min: 0.2, max: 0.8 })).toBeCloseTo(0.8)
+    // CSS precedence: min wins over max when min > max
+    expect(clampDimension({ value: 0.5, min: 0.9, max: 0.4 })).toBeCloseTo(0.9)
+    expect(clampDimension({ value: -0.3 })).toBe(0)
+
+    const colPositions = computeBlockChildrenLayout({
+      containerWidth: 2,
+      containerHeight: 2,
+      padding: 0.1,
+      contentDirection: ContentDirection.COLUMN,
+      justifyContent: JustifyContent.START,
+      alignItems: AlignItems.STRETCH,
+      children: [
+        {
+          id: 1,
+          width: 0,
+          height: 0.3,
+          margin: 0,
+          hasExplicitWidth: false,
+          hasExplicitHeight: true,
+          maxWidth: 0.6,
+        },
+        {
+          id: 2,
+          width: 0,
+          height: 0.3,
+          margin: 0,
+          hasExplicitWidth: false,
+          hasExplicitHeight: true,
+          minWidth: 2.2,
+        },
+      ],
+    })
+
+    // Inner width is 1.8; child 1 capped at maxWidth 0.6 and aligned to START
+    // Left edge = -1 + 0.1 = -0.9; center = -0.9 + 0.3 = -0.6
+    expect(colPositions.get(1)!.width).toBeCloseTo(0.6)
+    expect(colPositions.get(1)!.x).toBeCloseTo(-0.6)
+
+    // Child 2 expanded to minWidth 2.2
+    expect(colPositions.get(2)!.width).toBeCloseTo(2.2)
   })
 })

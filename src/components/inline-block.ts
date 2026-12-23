@@ -1,4 +1,5 @@
 import { DEFAULT_INLINE_BLOCK_SIZE } from '../core/constants'
+import { clampDimension } from '../layout/block-layout'
 import { LineBreakKind } from '../layout/constants'
 import type { InlineGlyph } from '../layout/types'
 import { Block, type BlockOptions } from './block'
@@ -34,8 +35,16 @@ export class InlineBlock extends Block {
       )
     }
 
-    const nextWidth = localWidth ?? DEFAULT_INLINE_BLOCK_SIZE
-    const nextHeight = localHeight ?? DEFAULT_INLINE_BLOCK_SIZE
+    const nextWidth = clampDimension({
+      value: localWidth ?? DEFAULT_INLINE_BLOCK_SIZE,
+      min: this.styles.getLocal('minWidth'),
+      max: this.styles.getLocal('maxWidth'),
+    })
+    const nextHeight = clampDimension({
+      value: localHeight ?? DEFAULT_INLINE_BLOCK_SIZE,
+      min: this.styles.getLocal('minHeight'),
+      max: this.styles.getLocal('maxHeight'),
+    })
 
     if (this.inlines && this.inlines.length > 0) {
       const box = this.inlines[0]
@@ -62,12 +71,20 @@ export class InlineBlock extends Block {
     super.measureLayout()
 
     if (this.measuredWidth === 0 && this.inlines && this.inlines.length > 0) {
-      this.measuredWidth = this.inlines[0].width
+      this.measuredWidth = clampDimension({
+        value: this.inlines[0].width,
+        min: this.styles.getLocal('minWidth'),
+        max: this.styles.getLocal('maxWidth'),
+      })
       this.layoutWidth = this.measuredWidth
     }
 
     if (this.measuredHeight === 0 && this.inlines && this.inlines.length > 0) {
-      this.measuredHeight = this.inlines[0].height
+      this.measuredHeight = clampDimension({
+        value: this.inlines[0].height,
+        min: this.styles.getLocal('minHeight'),
+        max: this.styles.getLocal('maxHeight'),
+      })
       this.layoutHeight = this.measuredHeight
     }
   }

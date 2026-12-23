@@ -102,6 +102,10 @@ export interface FontAsset {
 export interface StyleProperties {
   width: number | undefined
   height: number | undefined
+  minWidth: number | undefined
+  maxWidth: number | undefined
+  minHeight: number | undefined
+  maxHeight: number | undefined
   padding: SpacingValue
   margin: SpacingValue
   gap: number

@@ -46,6 +46,10 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     get gap(): number;
     get width(): number | undefined;
     get height(): number | undefined;
+    get minWidth(): number | undefined;
+    get maxWidth(): number | undefined;
+    get minHeight(): number | undefined;
+    get maxHeight(): number | undefined;
     get content(): string | undefined;
     set content(value: string | undefined);
     getWidth(): number;
@@ -101,5 +105,6 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     dispose(): void;
     clear(): this;
     private rebuildParentUI;
+    protected onChildrenListsRebuilt(): void;
     private rebuildChildrenLists;
 }

@@ -128,6 +128,22 @@ export abstract class UINode
     return this.styles.getLocal('height')
   }
 
+  get minWidth(): number | undefined {
+    return this.styles.getLocal('minWidth')
+  }
+
+  get maxWidth(): number | undefined {
+    return this.styles.getLocal('maxWidth')
+  }
+
+  get minHeight(): number | undefined {
+    return this.styles.getLocal('minHeight')
+  }
+
+  get maxHeight(): number | undefined {
+    return this.styles.getLocal('maxHeight')
+  }
+
   get content(): string | undefined {
     return this.styles.getLocal('content')
   }
@@ -593,6 +609,8 @@ export abstract class UINode
     this.layoutHeight = this.measuredHeight
   }
 
+  protected onChildrenListsRebuilt(): void {}
+
   private rebuildChildrenLists(): void {
     this.childrenUIs = []
     this.childrenBoxes = []
@@ -618,5 +636,7 @@ export abstract class UINode
         this.childrenInlines.push(child)
       }
     }
+
+    this.onChildrenListsRebuilt()
   }
 }

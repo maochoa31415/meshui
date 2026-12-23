@@ -7,7 +7,7 @@ Complete reference for **`three-vr-ui`** (`v0.1.0`) and **`three-vr-ui/keyboard`
 ## Top-Level Functions & Facades
 
 | Export | Signature | Description |
-|---|---|---|
+| --- | --- | --- |
 | `update` | `(deltaSeconds?: number) => void` | Steps active transitions and flushes pending updates on the default `UIContext` |
 | `createUIContext` | `() => UIContext` | Creates an isolated `UIContext` with its own scheduler, font registry, and text renderer registry |
 | `getDefaultUIContext` | `() => UIContext` | Returns the shared default `UIContext` |
@@ -40,7 +40,7 @@ All components extend **`UINode`** (which extends `THREE.Object3D` and implement
 ### `UINode`
 
 | Member | Description |
-|---|---|
+| --- | --- |
 | `isUI`, `isBlock`, `isInlineBlock`, `isText`, `isBoxComponent`, `isInline` | Runtime node classification flags |
 | `context` | Owning `UIContext` |
 | `styles` | Local `StyleStore` with parent inheritance cascade |
@@ -55,6 +55,7 @@ All components extend **`UINode`** (which extends `THREE.Object3D` and implement
 | `onAfterUpdate()` | Optional lifecycle hook called after an update pass |
 | `dispose()` | Unregisters from scheduler/fonts, cancels transitions, disposes owned resources (preserving shared `Frame` geometry) |
 | `getResolvedPadding()` / `getResolvedMargin()` / `getGap()` / `getSide()` / `getBackgroundGradient()` | Resolved style getters |
+| `minWidth` / `maxWidth` / `minHeight` / `maxHeight` | Local border-box size constraint getters (`number \| undefined`) |
 
 ### `Block`
 
@@ -88,13 +89,14 @@ new InteractionManager(options?: InteractionManagerOptions)
 ```
 
 | Option | Type | Description |
-|---|---|---|
+| --- | --- | --- |
 | `camera` | `Camera` | Required for desktop `update()` raycasting |
 | `domElement` | `HTMLElement` | Attaches pointer listeners (`pointermove`, `pointerdown`, `pointerup`, `pointerleave`) |
 | `stateNames` | `{ idle?, hovered?, selected? }` | Overrides default state names |
 | `occluders` | `readonly Object3D[]` | 3D objects that block UI behind them |
 
 Methods:
+
 - `add(node, callbacks?) => this` (`onHover`, `onLeave`, `onSelectStart`, `onSelectEnd`, `onClick`)
 - `remove(node) => this` / `clear() => void`
 - `addOccluder(object) => this` / `removeOccluder(object) => this`
@@ -118,7 +120,7 @@ new GazeReticle(options?: GazeReticleOptions)
 ### `GazePointerOptions`
 
 | Option | Type | Description |
-|---|---|---|
+| --- | --- | --- |
 | `camera` | `Camera` | Camera used to compute the center-screen gaze ray and billboard the reticle |
 | `interaction` | `InteractionManager` | Target manager driven via `updateFromRay(ray, isSelecting)` |
 | `domElement` | `HTMLElement` | Optional element for `pointerdown`/`pointerup`/`pointercancel`/`pointerleave` (Cardboard/touch) |
@@ -130,7 +132,7 @@ new GazeReticle(options?: GazeReticleOptions)
 ### `GazeReticleOptions`
 
 | Option | Type | Default | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `color` | `ColorRepresentation` | `0xffffff` | Base dot color when idle |
 | `hoverColor` | `ColorRepresentation` | `0x38bdf8` | Dot color when hovering a target |
 | `progressColor` | `ColorRepresentation` | `hoverColor` | Dwell progress ring color |
@@ -168,7 +170,7 @@ new GazeReticle(options?: GazeReticleOptions)
 ## Master Style Properties (`PROPERTY_REGISTRY`)
 
 | Property | Type | Default | Inheritable | DirtyFlag |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `width` | `number \| undefined` | `undefined` | No | `Layout` |
 | `height` | `number \| undefined` | `undefined` | No | `Layout` |
 | `padding` | `SpacingValue` | `0` | No | `Layout` |

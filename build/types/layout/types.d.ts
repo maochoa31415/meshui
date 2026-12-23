@@ -7,6 +7,10 @@ export interface LayoutBoxInput {
     readonly margin: SpacingValue | ResolvedSpacing;
     readonly hasExplicitWidth?: boolean;
     readonly hasExplicitHeight?: boolean;
+    readonly minWidth?: number;
+    readonly maxWidth?: number;
+    readonly minHeight?: number;
+    readonly maxHeight?: number;
 }
 export interface BoxPosition {
     x: number;

@@ -16,6 +16,8 @@ export declare class Block extends UINode {
     childrenPos: Map<number, BoxPosition>;
     lines: InlineLinesResult | undefined;
     private readonly layoutBoxInputsBuffer;
+    private anonymousRuns;
+    private anonymousRunsMeasuredWidth;
     private lastBestFitWidth;
     private lastBestFitHeight;
     constructor(options?: BlockOptions);
@@ -28,11 +30,18 @@ export declare class Block extends UINode {
     updateLayout(): void;
     updateInner(): void;
     dispose(): void;
+    protected onChildrenListsRebuilt(): void;
     protected computeChildrenPosition(): void;
     protected computeInlinesPosition(): void;
     private computeIntrinsicInnerWidth;
     private computeIntrinsicInnerHeight;
     private fillLayoutBoxInputsBuffer;
+    private resolveAvailableInlineWidth;
+    private measureHomogeneousInlineSize;
+    private measureMixedContentSize;
+    private buildMeasuredMixedRuns;
+    private computeMixedLayout;
+    private writeBufferEntry;
     private ensureInlineBlocksParsed;
     private toInlineChildSources;
     private applyBestFit;
