@@ -56,6 +56,7 @@ All components extend **`UINode`** (which extends `THREE.Object3D` and implement
 | `dispose()` | Unregisters from scheduler/fonts, cancels transitions, disposes owned resources (preserving shared `Frame` geometry) |
 | `getResolvedPadding()` / `getResolvedMargin()` / `getGap()` / `getSide()` / `getBackgroundGradient()` | Resolved style getters |
 | `minWidth` / `maxWidth` / `minHeight` / `maxHeight` | Local border-box size constraint getters (`number \| undefined`) |
+| `getFlexGrow()` / `getFlexShrink()` / `getAlignSelf()` / `getFlexWrap()` / `getVerticalAlign()` | Advanced Flexbox and `InlineBlock` alignment getters |
 
 ### `Block`
 
@@ -173,8 +174,12 @@ new GazeReticle(options?: GazeReticleOptions)
 | --- | --- | --- | --- | --- |
 | `width` | `number \| undefined` | `undefined` | No | `Layout` |
 | `height` | `number \| undefined` | `undefined` | No | `Layout` |
+| `minWidth` | `number \| undefined` | `undefined` | No | `Layout` |
+| `maxWidth` | `number \| undefined` | `undefined` | No | `Layout` |
+| `minHeight` | `number \| undefined` | `undefined` | No | `Layout` |
+| `maxHeight` | `number \| undefined` | `undefined` | No | `Layout` |
 | `padding` | `SpacingValue` | `0` | No | `Layout` |
-| `margin` | `SpacingValue` | `0` | No | `Layout` |
+| `margin` | `SpacingValue` | `0` | No | `Layout` (+ `Parse` on `InlineBlock`) |
 | `gap` | `number` | `0` | No | `Layout` |
 | `content` | `string \| undefined` | `undefined` | No | `Layout` (+ `Parse` on `Text`) |
 | `fontFamily` | `string \| FontJson \| FontAsset \| null` | `null` | Yes | `None` (async load) |
@@ -192,7 +197,12 @@ new GazeReticle(options?: GazeReticleOptions)
 | `textType` | `string` | `'MSDF'` | Yes | `Layout` |
 | `justifyContent` | `JustifyContentValue` | `'start'` | No | `Layout` |
 | `alignItems` | `AlignItemsValue` | `'center'` | No | `Layout` |
+| `alignSelf` | `AlignSelfValue` | `'auto'` | No | `Layout` |
 | `contentDirection` | `ContentDirectionValue` | `'column'` | No | `Layout` |
+| `flexWrap` | `FlexWrapValue` | `'nowrap'` | No | `Layout` |
+| `flexGrow` | `number` | `0` | No | `Layout` |
+| `flexShrink` | `number` | `0` | No | `Layout` |
+| `verticalAlign` | `VerticalAlignValue` | `'top'` | No | `Layout` (+ `Parse` on `InlineBlock`) |
 | `backgroundColor` | `Color` | `0x000000` | No | `Visual` |
 | `backgroundOpacity` | `number` | `0.8` | No | `Visual` |
 | `backgroundTexture` | `Texture \| null` | `null` | No | `Visual` |
@@ -211,10 +221,10 @@ new GazeReticle(options?: GazeReticleOptions)
 
 ## Exported Constants & Namespaces
 
-- **Layout:** `ContentDirection`, `JustifyContent`, `AlignItems`, `TextAlign`, `Whitespace`
+- **Layout:** `ContentDirection`, `JustifyContent`, `AlignItems`, `AlignSelf`, `FlexWrap`, `VerticalAlign`, `TextAlign`, `Whitespace`
 - **Styling & Core:** `BackgroundSize`, `BestFit`, `DirtyFlag`, `Easings`, `FontKerning`, `TextType`, `PROPERTY_REGISTRY`
 - **Namespaces:** `ThreeVRUI` (default export) and `ThreeMeshUI` (compatibility alias)
 
 ## Key Exported Types
 
-`BackgroundGradient`, `BackgroundSizeValue`, `BestFitValue`, `BlockOptions`, `BorderRadiusTuple`, `BorderRadiusValue`, `BuildTextMeshParams`, `ComponentStateDefinition`, `ContentDirectionValue`, `Disposable`, `EasingFunction`, `FontAsset`, `FontJson`, `FontRegistryOptions`, `GazePointerOptions`, `GazeReticleOptions`, `GazeXRSessionLike`, `InlineBlockOptions`, `InteractionEvent`, `InteractionHit`, `InteractionManagerOptions`, `InteractionStateNames`, `InteractiveTargetCallbacks`, `JustifyContentValue`, `KeyboardKeyBlock`, `KeyboardOptions`, `KeyboardPanelBlock`, `KeymapDefinition`, `LoadFontParams`, `ResolvedSpacing`, `SpacingTuple2`, `SpacingTuple4`, `SpacingValue`, `StyleInput`, `StyleProperties`, `TextAlignValue`, `TextOptions`, `TextRenderer`, `TransitionConfig`, `UINodeOptions`, `UpdateTextMeshParams`, `WhitespaceValue`.
+`AlignItemsValue`, `AlignSelfValue`, `BackgroundGradient`, `BackgroundSizeValue`, `BestFitValue`, `BlockOptions`, `BorderRadiusTuple`, `BorderRadiusValue`, `BuildTextMeshParams`, `ComponentStateDefinition`, `ContentDirectionValue`, `Disposable`, `EasingFunction`, `FlexWrapValue`, `FontAsset`, `FontJson`, `FontRegistryOptions`, `GazePointerOptions`, `GazeReticleOptions`, `GazeXRSessionLike`, `InlineBlockOptions`, `InteractionEvent`, `InteractionHit`, `InteractionManagerOptions`, `InteractionStateNames`, `InteractiveTargetCallbacks`, `JustifyContentValue`, `KeyboardKeyBlock`, `KeyboardOptions`, `KeyboardPanelBlock`, `KeymapDefinition`, `LoadFontParams`, `ResolvedSpacing`, `SpacingTuple2`, `SpacingTuple4`, `SpacingValue`, `StyleInput`, `StyleProperties`, `TextAlignValue`, `TextOptions`, `TextRenderer`, `TransitionConfig`, `UINodeOptions`, `UpdateTextMeshParams`, `VerticalAlignValue`, `WhitespaceValue`.

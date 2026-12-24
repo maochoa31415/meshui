@@ -36,9 +36,12 @@ export declare class Block extends UINode {
     private computeIntrinsicInnerWidth;
     private computeIntrinsicInnerHeight;
     private fillLayoutBoxInputsBuffer;
+    private measureWrappedBoxesSize;
+    private resolveAvailablePrimaryHeight;
     private resolveAvailableInlineWidth;
     private measureHomogeneousInlineSize;
     private measureMixedContentSize;
+    private fillMixedLayoutInputsBuffer;
     private buildMeasuredMixedRuns;
     private computeMixedLayout;
     private writeBufferEntry;

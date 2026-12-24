@@ -63,14 +63,14 @@ function makeTextPanel() {
 
   const container = new ThreeMeshUI.Block({
     width: 1.7,
-    height: 0.95,
+    minHeight: 0.95,
     padding: 0.05,
     justifyContent: 'center',
     textAlign: 'left',
     fontFamily: FontJSON,
     fontTexture: FontImage,
     fontSize: 0.05,
-    interLine: 0.05
+    interLine: 0.05,
   })
 
   container.position.set(0, 1, -1.8)
@@ -115,7 +115,43 @@ function makeTextPanel() {
         backgroundOpacity: 0.3
       }),
 
-      new ThreeMeshUI.Text({ content: '\nIt works like a Block component, but can be positioned among inline components like text. Perfect for icons and emojis.' })
+      new ThreeMeshUI.Text({
+        fontSize: 0.07,
+        content: '\nverticalAlign & margin : ',
+        fontColor: new THREE.Color(0xffc654),
+      }),
+
+      new ThreeMeshUI.InlineBlock({
+        height: 0.14,
+        width: 0.14,
+        margin: [0, 0.025],
+        verticalAlign: 'top',
+        backgroundTexture: texture,
+      }),
+
+      new ThreeMeshUI.InlineBlock({
+        height: 0.09,
+        width: 0.09,
+        margin: [0, 0.025],
+        verticalAlign: 'middle',
+        backgroundTexture: texture,
+        backgroundColor: new THREE.Color(0x38bdf8),
+      }),
+
+      new ThreeMeshUI.InlineBlock({
+        height: 0.09,
+        width: 0.09,
+        margin: [0, 0.025],
+        verticalAlign: 'bottom',
+        backgroundTexture: texture,
+        backgroundColor: new THREE.Color(0x34d399),
+      }),
+
+      new ThreeMeshUI.Text({
+        content:
+          '\nIt works like a Block component, but can be positioned among '
+          + 'inline components like text. Perfect for icons and emojis.',
+      }),
     )
 
   })

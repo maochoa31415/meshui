@@ -8,7 +8,9 @@ import {
   BEST_FIT_MIN_TOLERANCE,
   BEST_FIT_RELATIVE_TOLERANCE,
   JustifyContent,
+  VerticalAlign,
   type JustifyContentValue,
+  type VerticalAlignValue,
   type WhitespaceValue,
 } from './constants'
 import { applyTextAlign } from './text-align'
@@ -42,6 +44,29 @@ function createLinesResult(interLine: number): InlineLinesResult {
   lines.interLine = interLine
 
   return lines
+}
+
+interface VerticalAlignParams {
+  readonly lineOffsetY: number
+  readonly lineHeight: number
+  readonly lineBase: number
+  readonly itemHeight: number
+}
+
+type VerticalAlignStrategy = (params: VerticalAlignParams) => number
+
+const VERTICAL_ALIGN_STRATEGIES: Record<
+  VerticalAlignValue,
+  VerticalAlignStrategy
+> = {
+  [VerticalAlign.TOP]: ({ lineOffsetY, itemHeight }) =>
+    lineOffsetY - itemHeight,
+  [VerticalAlign.MIDDLE]: ({ lineOffsetY, lineHeight, itemHeight }) =>
+    lineOffsetY - (lineHeight + itemHeight) / 2,
+  [VerticalAlign.BOTTOM]: ({ lineOffsetY, lineHeight }) =>
+    lineOffsetY - lineHeight,
+  [VerticalAlign.BASELINE]: ({ lineOffsetY, lineBase }) =>
+    lineOffsetY - lineBase,
 }
 
 function computeLineWidth(line: readonly InlineGlyph[]): number {
@@ -155,6 +180,20 @@ export function computeInlineLines(
       }
 
       for (const inline of line) {
+        if (inline.verticalAlign !== undefined) {
+          const alignStrategy =
+            VERTICAL_ALIGN_STRATEGIES[inline.verticalAlign]
+            ?? VERTICAL_ALIGN_STRATEGIES[VerticalAlign.TOP]
+
+          inline.offsetY = alignStrategy({
+            lineOffsetY,
+            lineHeight: line.lineHeight,
+            lineBase: line.lineBase,
+            itemHeight: inline.height,
+          })
+          continue
+        }
+
         inline.offsetY = lineOffsetY - inline.height - inline.anchor
 
         if (

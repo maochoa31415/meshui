@@ -5,8 +5,14 @@ import {
   clampDimension,
   computeBlockChildrenLayout,
   computeGapTotal,
+  measureWrappedBlockSize,
 } from '../layout/block-layout'
-import { ContentDirection, JustifyContent } from '../layout/constants'
+import {
+  ContentDirection,
+  FlexWrap,
+  JustifyContent,
+  type AlignSelfValue,
+} from '../layout/constants'
 import {
   computeBestFit,
   computeInlineLines,
@@ -45,6 +51,9 @@ interface MutableLayoutBoxInput {
   maxWidth?: number
   minHeight?: number
   maxHeight?: number
+  flexGrow?: number
+  flexShrink?: number
+  alignSelf?: AlignSelfValue
 }
 
 interface AnonymousInlineRun {
@@ -130,6 +139,19 @@ export class Block extends UINode {
       })
     }
 
+    if (
+      this.childrenBoxes.length > 0
+      && this.getFlexWrap() !== FlexWrap.NOWRAP
+    ) {
+      const wrapped = this.measureWrappedBoxesSize(false)
+
+      return clampDimension({
+        value: wrapped.width + padX,
+        min: minW,
+        max: maxW,
+      })
+    }
+
     return clampDimension({
       value: this.computeIntrinsicInnerWidth(false) + padX,
       min: minW,
@@ -171,6 +193,19 @@ export class Block extends UINode {
 
       return clampDimension({
         value: inlineHeight + padY,
+        min: minH,
+        max: maxH,
+      })
+    }
+
+    if (
+      this.childrenBoxes.length > 0
+      && this.getFlexWrap() !== FlexWrap.NOWRAP
+    ) {
+      const wrapped = this.measureWrappedBoxesSize(false)
+
+      return clampDimension({
+        value: wrapped.height + padY,
         min: minH,
         max: maxH,
       })
@@ -253,6 +288,17 @@ export class Block extends UINode {
 
       rawWidth = localWidth ?? (inlineSize.width + padX)
       rawHeight = localHeight ?? (inlineSize.height + padY)
+    } else if (
+      this.childrenBoxes.length > 0
+      && this.getFlexWrap() !== FlexWrap.NOWRAP
+    ) {
+      this.anonymousRuns.length = 0
+      this.anonymousRunsMeasuredWidth = -1
+
+      const wrapped = this.measureWrappedBoxesSize(true)
+
+      rawWidth = localWidth ?? (wrapped.width + padX)
+      rawHeight = localHeight ?? (wrapped.height + padY)
     } else {
       this.anonymousRuns.length = 0
       this.anonymousRunsMeasuredWidth = -1
@@ -395,6 +441,7 @@ export class Block extends UINode {
         const isStretchedAutoHeight =
           this.styles.getLocal('height') === undefined
           && this.layoutWidth !== this.measuredWidth
+          && this.layoutHeight === this.measuredHeight
 
         if (isStretchedAutoHeight) {
           const pad = this.getResolvedPadding()
@@ -457,7 +504,7 @@ export class Block extends UINode {
       return
     }
 
-    const inputs = this.fillLayoutBoxInputsBuffer()
+    const inputs = this.fillLayoutBoxInputsBuffer(true)
 
     computeBlockChildrenLayout({
       containerWidth: this.layoutWidth,
@@ -467,6 +514,7 @@ export class Block extends UINode {
       contentDirection: this.getContentDirection(),
       justifyContent: this.getJustifyContent(),
       alignItems: this.getAlignItems(),
+      flexWrap: this.getFlexWrap(),
       children: inputs,
       out: this.childrenPos,
     })
@@ -592,7 +640,9 @@ export class Block extends UINode {
     return total + computeGapTotal(this.childrenBoxes.length, this.getGap())
   }
 
-  private fillLayoutBoxInputsBuffer(): readonly LayoutBoxInput[] {
+  private fillLayoutBoxInputsBuffer(
+    useMeasured: boolean,
+  ): readonly LayoutBoxInput[] {
     const count = this.childrenBoxes.length
     const buffer = this.layoutBoxInputsBuffer
 
@@ -601,14 +651,17 @@ export class Block extends UINode {
     for (let i = 0; i < count; i++) {
       const child = this.childrenBoxes[i]
       const margin = child.getResolvedMargin()
-      const width = child.getMeasuredWidth()
-      const height = child.getMeasuredHeight()
+      const width = useMeasured ? child.getMeasuredWidth() : child.getWidth()
+      const height = useMeasured ? child.getMeasuredHeight() : child.getHeight()
       const hasExplicitWidth = child.styles.getLocal('width') !== undefined
       const hasExplicitHeight = child.styles.getLocal('height') !== undefined
       const minWidth = child.styles.getLocal('minWidth')
       const maxWidth = child.styles.getLocal('maxWidth')
       const minHeight = child.styles.getLocal('minHeight')
       const maxHeight = child.styles.getLocal('maxHeight')
+      const flexGrow = child.getFlexGrow()
+      const flexShrink = child.getFlexShrink()
+      const alignSelf = child.getAlignSelf()
       const existing = buffer[i]
 
       if (existing) {
@@ -622,6 +675,9 @@ export class Block extends UINode {
         existing.maxWidth = maxWidth
         existing.minHeight = minHeight
         existing.maxHeight = maxHeight
+        existing.flexGrow = flexGrow
+        existing.flexShrink = flexShrink
+        existing.alignSelf = alignSelf
       } else {
         buffer[i] = {
           id: child.id,
@@ -634,11 +690,64 @@ export class Block extends UINode {
           maxWidth,
           minHeight,
           maxHeight,
+          flexGrow,
+          flexShrink,
+          alignSelf,
         }
       }
     }
 
     return buffer
+  }
+
+  private measureWrappedBoxesSize(useMeasured: boolean): {
+    readonly width: number
+    readonly height: number
+  } {
+    const direction = this.getContentDirection()
+    const isRow =
+      direction === ContentDirection.ROW
+      || direction === ContentDirection.ROW_REVERSE
+    const pad = this.getResolvedPadding()
+    const maxPrimary = isRow
+      ? this.resolveAvailableInlineWidth()
+      : this.resolveAvailablePrimaryHeight(pad)
+    const inputs = this.fillLayoutBoxInputsBuffer(useMeasured)
+    const wrapped = measureWrappedBlockSize({
+      children: inputs,
+      maxPrimary,
+      gap: this.getGap(),
+      isRow,
+    })
+
+    return isRow
+      ? { width: wrapped.primary, height: wrapped.cross }
+      : { width: wrapped.cross, height: wrapped.primary }
+  }
+
+  private resolveAvailablePrimaryHeight(pad: ResolvedSpacing): number {
+    const padY = pad.top + pad.bottom
+    const localHeight = this.styles.getLocal('height')
+    const minH = this.styles.getLocal('minHeight')
+    const maxH = this.styles.getLocal('maxHeight')
+
+    if (localHeight !== undefined) {
+      const clampedH = clampDimension({
+        value: localHeight,
+        min: minH,
+        max: maxH,
+      })
+
+      return Math.max(0, clampedH - padY)
+    }
+
+    if (maxH !== undefined) {
+      const effectiveMax = minH !== undefined && minH > maxH ? minH : maxH
+
+      return Math.max(0, effectiveMax - padY)
+    }
+
+    return Number.POSITIVE_INFINITY
   }
 
   private resolveAvailableInlineWidth(): number {
@@ -702,6 +811,28 @@ export class Block extends UINode {
     const isRow =
       direction === ContentDirection.ROW
       || direction === ContentDirection.ROW_REVERSE
+
+    if (this.getFlexWrap() !== FlexWrap.NOWRAP) {
+      const pad = this.getResolvedPadding()
+      const maxPrimary = isRow
+        ? inlineWidth
+        : this.resolveAvailablePrimaryHeight(pad)
+      const inputs = this.fillMixedLayoutInputsBuffer({
+        runs,
+        useMeasured,
+        isRow,
+      })
+      const wrapped = measureWrappedBlockSize({
+        children: inputs,
+        maxPrimary,
+        gap: this.getGap(),
+        isRow,
+      })
+
+      return isRow
+        ? { width: wrapped.primary, height: wrapped.cross }
+        : { width: wrapped.cross, height: wrapped.primary }
+    }
 
     let totalPrimary = 0
     let maxCross = 0
@@ -773,6 +904,72 @@ export class Block extends UINode {
       : { width: maxCross, height: totalPrimary }
   }
 
+  private fillMixedLayoutInputsBuffer(params: {
+    readonly runs: readonly AnonymousInlineRun[]
+    readonly useMeasured: boolean
+    readonly isRow: boolean
+  }): readonly LayoutBoxInput[] {
+    const { runs, useMeasured, isRow } = params
+    const buffer = this.layoutBoxInputsBuffer
+
+    let bufferIndex = 0
+    let runIndex = 0
+    let inRun = false
+
+    for (let i = 0; i < this.childrenUIs.length; i++) {
+      const child = this.childrenUIs[i]
+
+      if (child.isInline) {
+        if (!inRun) {
+          const run = runs[runIndex++]
+
+          inRun = true
+          this.writeBufferEntry(bufferIndex++, {
+            id: run.id,
+            width: run.width,
+            height: run.height,
+            margin: ZERO_SPACING,
+            hasExplicitWidth: isRow,
+            hasExplicitHeight: true,
+          })
+        }
+
+        continue
+      }
+
+      inRun = false
+
+      if (!child.isBoxComponent) {
+        continue
+      }
+
+      const width = useMeasured ? child.getMeasuredWidth() : child.getWidth()
+      const height = useMeasured
+        ? child.getMeasuredHeight()
+        : child.getHeight()
+
+      this.writeBufferEntry(bufferIndex++, {
+        id: child.id,
+        width,
+        height,
+        margin: child.getResolvedMargin(),
+        hasExplicitWidth: child.styles.getLocal('width') !== undefined,
+        hasExplicitHeight: child.styles.getLocal('height') !== undefined,
+        minWidth: child.styles.getLocal('minWidth'),
+        maxWidth: child.styles.getLocal('maxWidth'),
+        minHeight: child.styles.getLocal('minHeight'),
+        maxHeight: child.styles.getLocal('maxHeight'),
+        flexGrow: child.getFlexGrow(),
+        flexShrink: child.getFlexShrink(),
+        alignSelf: child.getAlignSelf(),
+      })
+    }
+
+    buffer.length = bufferIndex
+
+    return buffer
+  }
+
   private buildMeasuredMixedRuns(
     availableInlineWidth: number,
   ): AnonymousInlineRun[] {
@@ -841,6 +1038,7 @@ export class Block extends UINode {
       if (
         widthChangedFromMeasure
         && this.styles.getLocal('height') === undefined
+        && this.layoutHeight === this.measuredHeight
       ) {
         const resynced = this.measureMixedContentSize(true, innerWidth)
         const nextHeight = clampDimension({
@@ -861,54 +1059,11 @@ export class Block extends UINode {
     }
 
     const runs = this.anonymousRuns
-    const buffer = this.layoutBoxInputsBuffer
-
-    let bufferIndex = 0
-    let runIndex = 0
-    let inRun = false
-
-    for (let i = 0; i < this.childrenUIs.length; i++) {
-      const child = this.childrenUIs[i]
-
-      if (child.isInline) {
-        if (!inRun) {
-          const run = runs[runIndex++]
-
-          inRun = true
-          this.writeBufferEntry(bufferIndex++, {
-            id: run.id,
-            width: run.width,
-            height: run.height,
-            margin: ZERO_SPACING,
-            hasExplicitWidth: isRow,
-            hasExplicitHeight: true,
-          })
-        }
-
-        continue
-      }
-
-      inRun = false
-
-      if (!child.isBoxComponent) {
-        continue
-      }
-
-      this.writeBufferEntry(bufferIndex++, {
-        id: child.id,
-        width: child.getMeasuredWidth(),
-        height: child.getMeasuredHeight(),
-        margin: child.getResolvedMargin(),
-        hasExplicitWidth: child.styles.getLocal('width') !== undefined,
-        hasExplicitHeight: child.styles.getLocal('height') !== undefined,
-        minWidth: child.styles.getLocal('minWidth'),
-        maxWidth: child.styles.getLocal('maxWidth'),
-        minHeight: child.styles.getLocal('minHeight'),
-        maxHeight: child.styles.getLocal('maxHeight'),
-      })
-    }
-
-    buffer.length = bufferIndex
+    const buffer = this.fillMixedLayoutInputsBuffer({
+      runs,
+      useMeasured: true,
+      isRow,
+    })
 
     computeBlockChildrenLayout({
       containerWidth: this.layoutWidth,
@@ -918,6 +1073,7 @@ export class Block extends UINode {
       contentDirection: direction,
       justifyContent: this.getJustifyContent(),
       alignItems: this.getAlignItems(),
+      flexWrap: this.getFlexWrap(),
       children: buffer,
       out: this.childrenPos,
     })
@@ -994,6 +1150,9 @@ export class Block extends UINode {
       existing.maxWidth = entry.maxWidth
       existing.minHeight = entry.minHeight
       existing.maxHeight = entry.maxHeight
+      existing.flexGrow = entry.flexGrow
+      existing.flexShrink = entry.flexShrink
+      existing.alignSelf = entry.alignSelf
     } else {
       this.layoutBoxInputsBuffer[index] = entry
     }

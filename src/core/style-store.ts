@@ -139,15 +139,7 @@ export class StyleStore {
         propagateLayoutToRoot = true
       }
 
-      if (
-        key === 'width'
-        || key === 'height'
-        || key === 'margin'
-        || key === 'minWidth'
-        || key === 'maxWidth'
-        || key === 'minHeight'
-        || key === 'maxHeight'
-      ) {
+      if (descriptor.affectsOuterBox) {
         affectsOuterBox = true
       }
 

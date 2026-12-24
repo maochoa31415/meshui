@@ -54,7 +54,7 @@ function init() {
     'start',					// 'start' or ThreeMeshUI.AlignItems.START,
     'end',						// 'end' or ThreeMeshUI.AlignItems.END,
     'center',					// 'center' or ThreeMeshUI.AlignItems.CENTER,
-    'stretch',		// 'space-around' or ThreeMeshUI.AlignItems.STRETCH
+    'stretch', // 'stretch' or ThreeMeshUI.AlignItems.STRETCH
   ]
 
   for (let i = 0; i < alignItems.length; i++) {
@@ -159,7 +159,7 @@ function makeTextPanelRow(index, contentDirection) {
   })
 
   const titleText = new ThreeMeshUI.Text({
-    content: `.set({justifyContent: "${contentDirection}"})`,
+    content: `.set({alignItems: "${contentDirection}"})`,
     fontSize: 0.075
   })
 

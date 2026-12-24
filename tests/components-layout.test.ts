@@ -1116,4 +1116,243 @@ describe('Block, InlineBlock, Text and layout lifecycle', () => {
     outerCol.dispose()
     syncMixed.dispose()
   })
+
+  it('supports flexGrow, flexShrink, alignSelf, and auto-height flexWrap galleries on Block', () => {
+    const context = createUIContext()
+
+    // 1. Header (0.15) + body (flexGrow: 1) + footer (0.1) in height 1.0
+    const appShell = new Block({
+      context,
+      width: 1.0,
+      height: 1.0,
+      padding: 0.05,
+      gap: 0.05,
+      contentDirection: 'column',
+      alignItems: 'center',
+    })
+    const header = new Block({ context, width: 0.8, height: 0.15 })
+    const body = new Block({
+      context,
+      height: 0.1,
+      flexGrow: 1,
+      alignSelf: 'stretch',
+    })
+    const footer = new Block({
+      context,
+      width: 0.4,
+      height: 0.1,
+      alignSelf: 'end',
+    })
+
+    appShell.add(header, body, footer)
+
+    // 2. flexShrink: 1 compresses overflowing child; default 0 stays fixed
+    const shrinkRow = new Block({
+      context,
+      width: 0.8,
+      height: 0.3,
+      contentDirection: 'row',
+    })
+    const fixedChild = new Block({ context, width: 0.5, height: 0.2 })
+    const shrinkChild = new Block({
+      context,
+      width: 0.5,
+      height: 0.2,
+      flexShrink: 1,
+    })
+
+    shrinkRow.add(fixedChild, shrinkChild)
+
+    // 3. Auto-height flexWrap: 'wrap' gallery (width 1.0, pad 0.05, gap 0.1)
+    // innerWidth = 0.9 -> 2 cards of 0.4 on row 1, 3rd wraps to row 2
+    const gallery = new Block({
+      context,
+      width: 1.0,
+      padding: 0.05,
+      gap: 0.1,
+      contentDirection: 'row',
+      flexWrap: 'wrap',
+    })
+    const card1 = new Block({ context, width: 0.4, height: 0.2 })
+    const card2 = new Block({ context, width: 0.4, height: 0.2 })
+    const card3 = new Block({ context, width: 0.4, height: 0.25 })
+
+    gallery.add(card1, card2, card3)
+    context.update()
+
+    // innerHeight = 0.9; header(0.15)+footer(0.1)+2*gap(0.1)=0.35 -> 0.55
+    expect(body.getHeight()).toBeCloseTo(0.55)
+    expect(body.frame.scale.y).toBeCloseTo(0.55)
+    // alignSelf: 'stretch' stretches body width to innerWidth 0.9
+    expect(body.getWidth()).toBeCloseTo(0.9)
+    // alignSelf: 'end' puts footer right edge at +0.45 -> center at 0.25
+    expect(footer.position.x).toBeCloseTo(0.25)
+
+    // flexShrink compresses shrinkChild to 0.3 while fixedChild stays 0.5
+    expect(fixedChild.getWidth()).toBeCloseTo(0.5)
+    expect(shrinkChild.getWidth()).toBeCloseTo(0.3)
+
+    // Gallery auto-height = pad(0.1) + row1(0.2) + gap(0.1) + row2(0.25) = 0.65
+    expect(gallery.getHeight()).toBeCloseTo(0.65)
+    expect(card1.position.y).toBeGreaterThan(card3.position.y)
+
+    appShell.dispose()
+    shrinkRow.dispose()
+    gallery.dispose()
+  })
+
+  it('positions InlineBlock with verticalAlign and asymmetric margin without distorting Frame scale', () => {
+    const context = createUIContext()
+    const texture = new Texture()
+
+    context.fonts.addFont({
+      name: 'InlineAlignFont',
+      json: robotoJson as unknown as FontJson,
+      texture,
+    })
+
+    const lineBox = new Block({
+      context,
+      width: 2.0,
+      height: 0.5,
+      textAlign: 'left',
+      fontFamily: 'InlineAlignFont',
+      fontTexture: texture,
+      fontSize: 0.16,
+    })
+    const topIcon = new InlineBlock({
+      context,
+      width: 0.08,
+      height: 0.08,
+      verticalAlign: 'top',
+    })
+    const middleIcon = new InlineBlock({
+      context,
+      width: 0.08,
+      height: 0.08,
+      verticalAlign: 'middle',
+      margin: [0.01, 0.05, 0.02, 0.03],
+    })
+    const bottomIcon = new InlineBlock({
+      context,
+      width: 0.08,
+      height: 0.08,
+      verticalAlign: 'bottom',
+    })
+    const afterText = new Text({ context, content: 'End' })
+
+    lineBox.add(
+      new Text({ context, content: 'Big' }),
+      topIcon,
+      middleIcon,
+      bottomIcon,
+      afterText,
+    )
+    context.update()
+
+    // Vertical order: top > middle > bottom
+    expect(topIcon.position.y).toBeGreaterThan(middleIcon.position.y)
+    expect(middleIcon.position.y).toBeGreaterThan(bottomIcon.position.y)
+
+    // Margin reserves 0.16x0.11 outer box while frame stays 0.08x0.08
+    expect(middleIcon.frame.scale.x).toBeCloseTo(0.08)
+    expect(middleIcon.frame.scale.y).toBeCloseTo(0.08)
+    expect(middleIcon.inlines![0].width).toBeCloseTo(0.16)
+    expect(middleIcon.inlines![0].height).toBeCloseTo(0.11)
+    expect(bottomIcon.position.x - middleIcon.position.x).toBeCloseTo(0.13)
+
+    // Dynamic verticalAlign change triggers parent inline reflow
+    const beforeY = topIcon.position.y
+
+    topIcon.set({ verticalAlign: 'bottom' })
+    context.update()
+    expect(topIcon.position.y).toBeLessThan(beforeY)
+
+    lineBox.dispose()
+  })
+
+  it('preserves flexed and stretched sizes across internal updates and wraps mixed blocks', () => {
+    const context = createUIContext()
+    const texture = new Texture()
+
+    context.fonts.addFont({
+      name: 'FlexEdgeFont',
+      json: robotoJson as unknown as FontJson,
+      texture,
+    })
+
+    // 1. flexGrow child with explicit size keeps grown width on inner update
+    const flexHost = new Block({
+      context,
+      width: 2.0,
+      height: 0.6,
+      contentDirection: 'row',
+      fontFamily: 'FlexEdgeFont',
+      fontTexture: texture,
+    })
+    const flexChild = new Block({
+      context,
+      width: 0.4,
+      height: 0.4,
+      flexGrow: 1,
+    })
+
+    flexHost.add(flexChild)
+    context.update()
+    expect(flexChild.getWidth()).toBeCloseTo(2.0)
+
+    flexChild.set({ padding: 0.05 })
+    context.update()
+    expect(flexChild.getWidth()).toBeCloseTo(2.0)
+
+    // 2. Row child with flexGrow + alignSelf: 'stretch' keeps stretched height
+    const stretchRow = new Block({
+      context,
+      width: 1.5,
+      height: 0.5,
+      contentDirection: 'row',
+      alignItems: 'center',
+      fontFamily: 'FlexEdgeFont',
+      fontTexture: texture,
+      fontSize: 0.05,
+    })
+    const stretchedTextBox = new Block({
+      context,
+      width: 0.3,
+      flexGrow: 1,
+      alignSelf: 'stretch',
+    })
+
+    stretchedTextBox.add(new Text({ context, content: 'Stretched box' }))
+    stretchRow.add(stretchedTextBox)
+    context.update()
+    expect(stretchedTextBox.getWidth()).toBeCloseTo(1.5)
+    expect(stretchedTextBox.getHeight()).toBeCloseTo(0.5)
+
+    // 3. Mixed Block with flexWrap: 'wrap' auto-sizes across wrapped rows
+    const mixedWrap = new Block({
+      context,
+      width: 0.6,
+      gap: 0.05,
+      contentDirection: 'row',
+      flexWrap: 'wrap',
+      fontFamily: 'FlexEdgeFont',
+      fontTexture: texture,
+      fontSize: 0.05,
+    })
+
+    mixedWrap.add(
+      new Text({ context, content: 'Label' }),
+      new Block({ context, width: 0.4, height: 0.2 }),
+      new Block({ context, width: 0.4, height: 0.25 }),
+    )
+    context.update()
+
+    // Wraps into at least 2 rows => height >= 0.2 + 0.05 + 0.25 = 0.5
+    expect(mixedWrap.getHeight()).toBeGreaterThanOrEqual(0.49)
+
+    flexHost.dispose()
+    stretchRow.dispose()
+    mixedWrap.dispose()
+  })
 })

@@ -307,4 +307,43 @@ describe('Core StyleStore, StateController and isolated UIContext', () => {
     expect(store.get('minHeight')).toBeCloseTo(0.1)
     expect(store.get('maxHeight')).toBeCloseTo(0.9)
   })
+
+  it('registers flexGrow, flexShrink, alignSelf, flexWrap, and verticalAlign with proper dirty flags', () => {
+    const store = new StyleStore()
+    const blockKind = { isBlock: true, isInlineBlock: false, isText: false }
+    const inlineKind = { isBlock: false, isInlineBlock: true, isText: false }
+
+    expect(store.get('flexGrow')).toBe(0)
+    expect(store.get('flexShrink')).toBe(0)
+    expect(store.get('alignSelf')).toBe('auto')
+    expect(store.get('flexWrap')).toBe('nowrap')
+    expect(store.get('verticalAlign')).toBe('top')
+
+    const itemFlex = store.apply({
+      input: { flexGrow: 1, flexShrink: 2, alignSelf: 'stretch' },
+      nodeKind: blockKind,
+    })
+
+    expect(itemFlex.hasChanges).toBe(true)
+    expect(itemFlex.dirtyFlags & DirtyFlag.Layout).toBe(DirtyFlag.Layout)
+    expect(itemFlex.affectsOuterBox).toBe(true)
+
+    const wrapResult = store.apply({
+      input: { flexWrap: 'wrap' },
+      nodeKind: blockKind,
+    })
+
+    expect(wrapResult.dirtyFlags & DirtyFlag.Layout).toBe(DirtyFlag.Layout)
+    expect(wrapResult.affectsOuterBox).toBe(false)
+
+    const inlineMarginAlign = store.apply({
+      input: { verticalAlign: 'middle', margin: [0.01, 0.02] },
+      nodeKind: inlineKind,
+    })
+
+    expect(inlineMarginAlign.dirtyFlags & DirtyFlag.Parse).toBe(DirtyFlag.Parse)
+    expect(inlineMarginAlign.dirtyFlags & DirtyFlag.Layout).toBe(
+      DirtyFlag.Layout,
+    )
+  })
 })

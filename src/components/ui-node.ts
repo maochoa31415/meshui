@@ -196,6 +196,10 @@ export abstract class UINode
       return false
     }
 
+    if (this.getFlexGrow() > 0 || this.getFlexShrink() > 0) {
+      return false
+    }
+
     return (
       this.styles.getLocal('width') !== undefined
       && this.styles.getLocal('height') !== undefined
@@ -270,8 +274,28 @@ export abstract class UINode
     return this.styles.get('alignItems')
   }
 
+  getAlignSelf(): StyleProperties['alignSelf'] {
+    return this.styles.get('alignSelf')
+  }
+
   getContentDirection(): StyleProperties['contentDirection'] {
     return this.styles.get('contentDirection')
+  }
+
+  getFlexWrap(): StyleProperties['flexWrap'] {
+    return this.styles.get('flexWrap')
+  }
+
+  getFlexGrow(): number {
+    return this.styles.get('flexGrow')
+  }
+
+  getFlexShrink(): number {
+    return this.styles.get('flexShrink')
+  }
+
+  getVerticalAlign(): StyleProperties['verticalAlign'] {
+    return this.styles.get('verticalAlign')
   }
 
   getBestFit(): StyleProperties['bestFit'] {

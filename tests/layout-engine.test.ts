@@ -2,13 +2,17 @@ import { describe, expect, it } from 'vitest'
 import {
   clampDimension,
   computeBlockChildrenLayout,
+  measureWrappedBlockSize,
 } from '../src/layout/block-layout'
 import {
   AlignItems,
+  AlignSelf,
   ContentDirection,
+  FlexWrap,
   JustifyContent,
   LineBreakKind,
   TextAlign,
+  VerticalAlign,
   Whitespace,
 } from '../src/layout/constants'
 import { computeInlineLines } from '../src/layout/inline-layout'
@@ -488,5 +492,276 @@ describe('Pure layout engine strategies (without Three.js)', () => {
 
     // Child 2 expanded to minWidth 2.2
     expect(colPositions.get(2)!.width).toBeCloseTo(2.2)
+  })
+
+  it('distributes free space and deficit via flexGrow and flexShrink with min/max freeze loop', () => {
+    // 1. flexGrow (1 vs 2) with maxWidth freeze redistribution
+    // Container innerWidth = 2.0, gap = 0.1 -> 1.9 for 2 children
+    // Base widths: 0.2 + 0.2 = 0.4 -> freeSpace = 1.5
+    // Naive split: child1 +0.5 (=0.7), child2 +1.0 (=1.2)
+    // With child1 maxWidth = 0.5 -> freezes at 0.5 (+0.3), child2 gets 1.4
+    const growPos = computeBlockChildrenLayout({
+      containerWidth: 2,
+      containerHeight: 1,
+      padding: 0,
+      gap: 0.1,
+      contentDirection: ContentDirection.ROW,
+      justifyContent: JustifyContent.START,
+      alignItems: AlignItems.CENTER,
+      children: [
+        {
+          id: 1,
+          width: 0.2,
+          height: 0.2,
+          margin: 0,
+          flexGrow: 1,
+          maxWidth: 0.5,
+        },
+        {
+          id: 2,
+          width: 0.2,
+          height: 0.2,
+          margin: 0,
+          flexGrow: 2,
+        },
+      ],
+    })
+
+    expect(growPos.get(1)!.width).toBeCloseTo(0.5)
+    expect(growPos.get(2)!.width).toBeCloseTo(1.4)
+    expect(growPos.get(1)!.x).toBeCloseTo(-0.75)
+    expect(growPos.get(2)!.x).toBeCloseTo(0.3)
+
+    // 2. flexShrink weighted compression with minWidth freeze loop
+    // innerWidth = 1.0, base widths: 0.6 + 0.6 + 0.4 = 1.6 (deficit 0.6)
+    // child1 (shrink 0) stays 0.6; child2 (shrink 1, min 0.3) freezes at 0.3
+    // child3 (shrink 1) absorbs remaining deficit 0.3 -> 0.1
+    const shrinkPos = computeBlockChildrenLayout({
+      containerWidth: 1,
+      containerHeight: 1,
+      padding: 0,
+      contentDirection: ContentDirection.ROW,
+      justifyContent: JustifyContent.START,
+      alignItems: AlignItems.CENTER,
+      children: [
+        { id: 1, width: 0.6, height: 0.2, margin: 0, flexShrink: 0 },
+        {
+          id: 2,
+          width: 0.6,
+          height: 0.2,
+          margin: 0,
+          flexShrink: 1,
+          minWidth: 0.3,
+        },
+        { id: 3, width: 0.4, height: 0.2, margin: 0, flexShrink: 1 },
+      ],
+    })
+
+    expect(shrinkPos.get(1)!.width).toBeCloseTo(0.6)
+    expect(shrinkPos.get(2)!.width).toBeCloseTo(0.3)
+    expect(shrinkPos.get(3)!.width).toBeCloseTo(0.1)
+  })
+
+  it('overrides parent alignItems per child with alignSelf', () => {
+    const positions = computeBlockChildrenLayout({
+      containerWidth: 2,
+      containerHeight: 1,
+      padding: 0.1,
+      contentDirection: ContentDirection.ROW,
+      justifyContent: JustifyContent.START,
+      alignItems: AlignItems.CENTER,
+      children: [
+        {
+          id: 1,
+          width: 0.3,
+          height: 0.2,
+          margin: 0,
+          alignSelf: AlignSelf.START,
+        },
+        {
+          id: 2,
+          width: 0.3,
+          height: 0.2,
+          margin: 0,
+          alignSelf: AlignSelf.END,
+        },
+        {
+          id: 3,
+          width: 0.3,
+          height: 0,
+          margin: 0,
+          hasExplicitHeight: false,
+          alignSelf: AlignSelf.STRETCH,
+        },
+      ],
+    })
+
+    // innerHeight = 0.8: top = 0.4, bottom = -0.4
+    expect(positions.get(1)!.y).toBeCloseTo(0.3)
+    expect(positions.get(2)!.y).toBeCloseTo(-0.3)
+    expect(positions.get(3)!.height).toBeCloseTo(0.8)
+    expect(positions.get(3)!.y).toBeCloseTo(0)
+  })
+
+  it('wraps flex children into multiple lines with gap and supports wrap-reverse and measureWrappedBlockSize', () => {
+    const items = [
+      { id: 1, width: 0.4, height: 0.2, margin: 0 },
+      { id: 2, width: 0.4, height: 0.2, margin: 0 },
+      { id: 3, width: 0.4, height: 0.3, margin: 0 },
+    ]
+    // innerWidth = 1.0, gap = 0.1 -> line 0: [1, 2] (0.9), line 1: [3] (0.4)
+    const measured = measureWrappedBlockSize({
+      children: items,
+      maxPrimary: 1.0,
+      gap: 0.1,
+      isRow: true,
+    })
+
+    expect(measured.primary).toBeCloseTo(0.9)
+    // cross = 0.2 + gap(0.1) + 0.3 = 0.6
+    expect(measured.cross).toBeCloseTo(0.6)
+
+    const wrapped = computeBlockChildrenLayout({
+      containerWidth: 1.0,
+      containerHeight: 0.6,
+      padding: 0,
+      gap: 0.1,
+      contentDirection: ContentDirection.ROW,
+      justifyContent: JustifyContent.START,
+      alignItems: AlignItems.CENTER,
+      flexWrap: FlexWrap.WRAP,
+      children: items,
+    })
+
+    // Row 0 (height 0.2): y = 0.3 - 0.1 = 0.2; Row 1 (height 0.3): y = -0.15
+    expect(wrapped.get(1)!.y).toBeCloseTo(0.2)
+    expect(wrapped.get(2)!.y).toBeCloseTo(0.2)
+    expect(wrapped.get(3)!.y).toBeCloseTo(-0.15)
+
+    const wrapReverse = computeBlockChildrenLayout({
+      containerWidth: 1.0,
+      containerHeight: 0.6,
+      padding: 0,
+      gap: 0.1,
+      contentDirection: ContentDirection.ROW,
+      justifyContent: JustifyContent.START,
+      alignItems: AlignItems.CENTER,
+      flexWrap: FlexWrap.WRAP_REVERSE,
+      children: items,
+    })
+
+    // Row 0 starts at bottom (-0.3 + 0.1 = -0.2); Row 1 sits above (+0.15)
+    expect(wrapReverse.get(1)!.y).toBeCloseTo(-0.2)
+    expect(wrapReverse.get(3)!.y).toBeCloseTo(0.15)
+
+    // Column wrap & wrap-reverse (innerHeight = 0.6, gap = 0.1)
+    const colItems = [
+      { id: 1, width: 0.2, height: 0.25, margin: 0 },
+      { id: 2, width: 0.2, height: 0.25, margin: 0 },
+      { id: 3, width: 0.3, height: 0.25, margin: 0 },
+    ]
+    const colMeasured = measureWrappedBlockSize({
+      children: colItems,
+      maxPrimary: 0.6,
+      gap: 0.1,
+      isRow: false,
+    })
+
+    expect(colMeasured.primary).toBeCloseTo(0.6)
+    expect(colMeasured.cross).toBeCloseTo(0.6)
+
+    const colWrap = computeBlockChildrenLayout({
+      containerWidth: 0.6,
+      containerHeight: 0.6,
+      padding: 0,
+      gap: 0.1,
+      contentDirection: ContentDirection.COLUMN,
+      justifyContent: JustifyContent.START,
+      alignItems: AlignItems.CENTER,
+      flexWrap: FlexWrap.WRAP,
+      children: colItems,
+    })
+
+    // Col 0 (width 0.2) at x = -0.2; Col 1 (width 0.3) at x = +0.15
+    expect(colWrap.get(1)!.x).toBeCloseTo(-0.2)
+    expect(colWrap.get(3)!.x).toBeCloseTo(0.15)
+
+    const colWrapRev = computeBlockChildrenLayout({
+      containerWidth: 0.6,
+      containerHeight: 0.6,
+      padding: 0,
+      gap: 0.1,
+      contentDirection: ContentDirection.COLUMN,
+      justifyContent: JustifyContent.START,
+      alignItems: AlignItems.CENTER,
+      flexWrap: FlexWrap.WRAP_REVERSE,
+      children: colItems,
+    })
+
+    // Col 0 starts at right (+0.2); Col 1 sits left (-0.15)
+    expect(colWrapRev.get(1)!.x).toBeCloseTo(0.2)
+    expect(colWrapRev.get(3)!.x).toBeCloseTo(-0.15)
+  })
+
+  it('aligns InlineBlock glyphs vertically via top, middle, bottom, and baseline', () => {
+    const runAlign = (
+      verticalAlign: (typeof VerticalAlign)[keyof typeof VerticalAlign],
+    ) => {
+      const textChild: InlineChildSource = {
+        isText: true,
+        isInlineBlock: false,
+        fontSize: 0.2,
+        letterSpacing: 0,
+        whiteSpace: Whitespace.NORMAL,
+        breakOn: ' ',
+        inlines: [
+          {
+            width: 0.2,
+            height: 0.2,
+            xadvance: 0.2,
+            anchor: 0,
+            offsetX: 0,
+            offsetY: 0,
+            lineBreak: null,
+            glyph: 'A',
+            lineHeight: 0.4,
+            lineBase: 0.3,
+          },
+        ],
+      }
+      const iconChild: InlineChildSource = {
+        isText: false,
+        isInlineBlock: true,
+        fontSize: 0.2,
+        letterSpacing: 0,
+        whiteSpace: Whitespace.NORMAL,
+        breakOn: ' ',
+        inlines: [
+          {
+            width: 0.1,
+            height: 0.1,
+            anchor: 0,
+            offsetX: 0,
+            offsetY: 0,
+            lineBreak: LineBreakKind.POSSIBLE,
+            verticalAlign,
+          },
+        ],
+      }
+      const lines = computeInlineLines({
+        innerWidth: 2,
+        interLine: 0,
+        whiteSpace: Whitespace.NORMAL,
+        children: [textChild, iconChild],
+      })
+
+      return lines[0][1].offsetY
+    }
+
+    // lineOffsetY = 0, lineHeight = 0.4, lineBase = 0.3, icon height = 0.1
+    expect(runAlign(VerticalAlign.TOP)).toBeCloseTo(-0.1)
+    expect(runAlign(VerticalAlign.MIDDLE)).toBeCloseTo(-0.25)
+    expect(runAlign(VerticalAlign.BOTTOM)).toBeCloseTo(-0.4)
+    expect(runAlign(VerticalAlign.BASELINE)).toBeCloseTo(-0.3)
   })
 })

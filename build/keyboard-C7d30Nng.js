@@ -77,6 +77,24 @@ const AlignItems = {
   END: "end",
   STRETCH: "stretch"
 };
+const AlignSelf = {
+  AUTO: "auto",
+  START: "start",
+  CENTER: "center",
+  END: "end",
+  STRETCH: "stretch"
+};
+const FlexWrap = {
+  NOWRAP: "nowrap",
+  WRAP: "wrap",
+  WRAP_REVERSE: "wrap-reverse"
+};
+const VerticalAlign = {
+  TOP: "top",
+  MIDDLE: "middle",
+  BOTTOM: "bottom",
+  BASELINE: "baseline"
+};
 const TextAlign = {
   LEFT: "left",
   RIGHT: "right",
@@ -180,6 +198,56 @@ const JUSTIFY_SHIFT_STRATEGIES = {
   [JustifyContent.SPACE_BETWEEN]: () => 0,
   [JustifyContent.SPACE_EVENLY]: () => 0
 };
+const WRAP_EPSILON = 1e-6;
+const FLEX_EPSILON = 1e-9;
+const SCRATCH_CHILD_MARGIN = {
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0
+};
+const SCRATCH_CONTAINER_PAD = {
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0
+};
+const ACTIVE_CHILD_IDS = /* @__PURE__ */ new Set();
+const FLEX_LINE_POOL = [];
+const RESOLVED_PRIMARY = [];
+let frozenFlags = new Uint8Array(16);
+function ensureFrozenFlagsCapacity(size) {
+  if (frozenFlags.length < size) {
+    frozenFlags = new Uint8Array(Math.max(size, frozenFlags.length * 2));
+  }
+}
+function getPooledFlexLine(index) {
+  let line = FLEX_LINE_POOL[index];
+  if (!line) {
+    line = {
+      startIndex: 0,
+      endIndex: 0,
+      baseUsed: 0,
+      crossSize: 0,
+      hasFlex: false
+    };
+    FLEX_LINE_POOL[index] = line;
+  }
+  return line;
+}
+function clampDimension(params) {
+  let result = params.value;
+  if (params.max !== void 0 && result > params.max) {
+    result = params.max;
+  }
+  if (params.min !== void 0 && result < params.min) {
+    result = params.min;
+  }
+  return Math.max(0, result);
+}
+function computeGapTotal(count, gap) {
+  return count > 1 ? gap * (count - 1) : 0;
+}
 function computeJustificationMargin(params) {
   const { justifyContent, index, count, remainingSpace, reverse } = params;
   if (remainingSpace <= 0 || count <= 1) {
@@ -197,51 +265,43 @@ function computeJustificationMargin(params) {
   }
   return 0;
 }
-function alignStart(params) {
-  const {
-    containerWidth,
-    containerHeight,
-    pad,
-    childCrossSize,
-    childMargin,
-    isRow
-  } = params;
+function alignBandStart(params) {
+  const { bandCenter, bandSize, childCrossSize, childMargin, isRow } = params;
   if (isRow) {
-    const topEdge = containerHeight / 2 - pad.top;
+    const topEdge = bandCenter + bandSize / 2;
     return topEdge - childCrossSize / 2 - childMargin.top;
   }
-  const leftEdge = -containerWidth / 2 + pad.left;
+  const leftEdge = bandCenter - bandSize / 2;
   return leftEdge + childCrossSize / 2 + childMargin.left;
 }
-function alignCenter(params) {
-  const { pad, childMargin, isRow } = params;
+function alignBandCenter(params) {
+  const { bandCenter, childMargin, isRow } = params;
   if (isRow) {
-    return (pad.bottom - pad.top + childMargin.bottom - childMargin.top) / 2;
+    return bandCenter + (childMargin.bottom - childMargin.top) / 2;
   }
-  return (pad.left - pad.right + childMargin.left - childMargin.right) / 2;
+  return bandCenter + (childMargin.left - childMargin.right) / 2;
 }
 const ALIGN_STRATEGIES = {
-  [AlignItems.CENTER]: alignCenter,
+  [AlignItems.CENTER]: alignBandCenter,
   [AlignItems.STRETCH]: (params) => {
     if (params.isStretched) {
-      return alignCenter(params);
+      return alignBandCenter(params);
     }
-    return alignStart(params);
+    return alignBandStart(params);
   },
-  [AlignItems.START]: alignStart,
+  [AlignItems.START]: alignBandStart,
   [AlignItems.END]: ({
-    containerWidth,
-    containerHeight,
-    pad,
+    bandCenter,
+    bandSize,
     childCrossSize,
     childMargin,
     isRow
   }) => {
     if (isRow) {
-      const bottomEdge = -containerHeight / 2 + pad.bottom;
+      const bottomEdge = bandCenter - bandSize / 2;
       return bottomEdge + childCrossSize / 2 + childMargin.bottom;
     }
-    const rightEdge = containerWidth / 2 - pad.right;
+    const rightEdge = bandCenter + bandSize / 2;
     return rightEdge - childCrossSize / 2 - childMargin.right;
   }
 };
@@ -264,31 +324,267 @@ function getPrimaryMarginEnd(margin, config) {
   }
   return config.reverse === -1 ? margin.bottom : margin.top;
 }
-const SCRATCH_CHILD_MARGIN = {
-  top: 0,
-  right: 0,
-  bottom: 0,
-  left: 0
-};
-const SCRATCH_CONTAINER_PAD = {
-  top: 0,
-  right: 0,
-  bottom: 0,
-  left: 0
-};
-const ACTIVE_CHILD_IDS = /* @__PURE__ */ new Set();
-function clampDimension(params) {
-  let result = params.value;
-  if (params.max !== void 0 && result > params.max) {
-    result = params.max;
+function partitionFlexLines(params) {
+  const { children, maxPrimary, gap, isRow, allowWrap } = params;
+  const canWrap = allowWrap && Number.isFinite(maxPrimary);
+  let lineCount = 0;
+  let currentLine = null;
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    const margin = toResolvedSpacing(child.margin, SCRATCH_CHILD_MARGIN);
+    const primary = isRow ? child.width : child.height;
+    const cross = isRow ? child.height : child.width;
+    const outerPrimary = primary + (isRow ? margin.left + margin.right : margin.top + margin.bottom);
+    const outerCross = cross + (isRow ? margin.top + margin.bottom : margin.left + margin.right);
+    const itemHasFlex = (child.flexGrow ?? 0) > 0 || (child.flexShrink ?? 0) > 0;
+    if (!currentLine) {
+      currentLine = getPooledFlexLine(lineCount++);
+      currentLine.startIndex = i;
+      currentLine.endIndex = i + 1;
+      currentLine.baseUsed = outerPrimary;
+      currentLine.crossSize = outerCross;
+      currentLine.hasFlex = itemHasFlex;
+      continue;
+    }
+    const nextUsed = currentLine.baseUsed + gap + outerPrimary;
+    if (canWrap && nextUsed > maxPrimary + WRAP_EPSILON) {
+      currentLine = getPooledFlexLine(lineCount++);
+      currentLine.startIndex = i;
+      currentLine.endIndex = i + 1;
+      currentLine.baseUsed = outerPrimary;
+      currentLine.crossSize = outerCross;
+      currentLine.hasFlex = itemHasFlex;
+    } else {
+      currentLine.endIndex = i + 1;
+      currentLine.baseUsed = nextUsed;
+      if (outerCross > currentLine.crossSize) {
+        currentLine.crossSize = outerCross;
+      }
+      if (itemHasFlex) {
+        currentLine.hasFlex = true;
+      }
+    }
   }
-  if (params.min !== void 0 && result < params.min) {
-    result = params.min;
-  }
-  return Math.max(0, result);
+  return lineCount;
 }
-function computeGapTotal(count, gap) {
-  return count > 1 ? gap * (count - 1) : 0;
+function resolveLinePrimarySizes(params) {
+  const { children, line, innerPrimary, isRow } = params;
+  const start = line.startIndex;
+  const end = line.endIndex;
+  const count = end - start;
+  for (let i = start; i < end; i++) {
+    const child = children[i];
+    RESOLVED_PRIMARY[i] = isRow ? child.width : child.height;
+  }
+  if (!line.hasFlex || !Number.isFinite(innerPrimary)) {
+    return line.baseUsed;
+  }
+  const initialFree = innerPrimary - line.baseUsed;
+  if (Math.abs(initialFree) <= FLEX_EPSILON) {
+    return line.baseUsed;
+  }
+  ensureFrozenFlagsCapacity(end);
+  const isGrowing = initialFree > 0;
+  for (let i = start; i < end; i++) {
+    const child = children[i];
+    const factor = isGrowing ? child.flexGrow ?? 0 : child.flexShrink ?? 0;
+    frozenFlags[i] = factor > 0 ? 0 : 1;
+  }
+  let remainingFree = initialFree;
+  for (let iter = 0; iter < count; iter++) {
+    let totalWeight = 0;
+    for (let i = start; i < end; i++) {
+      if (frozenFlags[i] !== 0) {
+        continue;
+      }
+      const child = children[i];
+      if (isGrowing) {
+        totalWeight += child.flexGrow ?? 0;
+      } else {
+        const base = RESOLVED_PRIMARY[i];
+        const weight = base > 0 ? base : 1;
+        totalWeight += (child.flexShrink ?? 0) * weight;
+      }
+    }
+    if (totalWeight <= FLEX_EPSILON || Math.abs(remainingFree) <= FLEX_EPSILON) {
+      break;
+    }
+    let newlyFrozen = false;
+    let clampedDelta = 0;
+    for (let i = start; i < end; i++) {
+      if (frozenFlags[i] !== 0) {
+        continue;
+      }
+      const child = children[i];
+      const base = RESOLVED_PRIMARY[i];
+      const weight = isGrowing ? child.flexGrow ?? 0 : (child.flexShrink ?? 0) * (base > 0 ? base : 1);
+      const target = base + remainingFree * (weight / totalWeight);
+      const clamped = clampDimension({
+        value: target,
+        min: isRow ? child.minWidth : child.minHeight,
+        max: isRow ? child.maxWidth : child.maxHeight
+      });
+      if (Math.abs(clamped - target) > FLEX_EPSILON) {
+        RESOLVED_PRIMARY[i] = clamped;
+        frozenFlags[i] = 1;
+        clampedDelta += clamped - base;
+        newlyFrozen = true;
+      }
+    }
+    if (newlyFrozen) {
+      remainingFree -= clampedDelta;
+      if (isGrowing && remainingFree <= FLEX_EPSILON || !isGrowing && remainingFree >= -FLEX_EPSILON) {
+        break;
+      }
+      continue;
+    }
+    for (let i = start; i < end; i++) {
+      if (frozenFlags[i] !== 0) {
+        continue;
+      }
+      const child = children[i];
+      const base = RESOLVED_PRIMARY[i];
+      const weight = isGrowing ? child.flexGrow ?? 0 : (child.flexShrink ?? 0) * (base > 0 ? base : 1);
+      RESOLVED_PRIMARY[i] = Math.max(
+        0,
+        base + remainingFree * (weight / totalWeight)
+      );
+    }
+    remainingFree = 0;
+    break;
+  }
+  let deltaUsed = 0;
+  for (let i = start; i < end; i++) {
+    const base = isRow ? children[i].width : children[i].height;
+    deltaUsed += RESOLVED_PRIMARY[i] - base;
+  }
+  return line.baseUsed + deltaUsed;
+}
+function layoutFlexLine(params) {
+  const {
+    children,
+    line,
+    positions,
+    primaryStartPos,
+    innerPrimary,
+    bandCenter,
+    bandSize,
+    gap,
+    config,
+    justifyContent,
+    alignItems
+  } = params;
+  const start = line.startIndex;
+  const end = line.endIndex;
+  const count = end - start;
+  const usedSpace = resolveLinePrimarySizes({
+    children,
+    line,
+    innerPrimary,
+    isRow: config.isRow
+  });
+  const remainingSpace = innerPrimary - usedSpace;
+  const shiftStrategy = JUSTIFY_SHIFT_STRATEGIES[justifyContent] ?? JUSTIFY_SHIFT_STRATEGIES[JustifyContent.START];
+  const justificationShift = shiftStrategy(remainingSpace) * config.reverse;
+  let cursor = primaryStartPos;
+  for (let i = start; i < end; i++) {
+    const child = children[i];
+    const localIndex = i - start;
+    const childPrimary = RESOLVED_PRIMARY[i];
+    const resolvedMargin = toResolvedSpacing(
+      child.margin,
+      SCRATCH_CHILD_MARGIN
+    );
+    const marginStart = getPrimaryMarginStart(resolvedMargin, config);
+    const marginEnd = getPrimaryMarginEnd(resolvedMargin, config);
+    if (localIndex > 0 && gap !== 0) {
+      cursor += gap * config.reverse;
+    }
+    cursor += marginStart * config.reverse;
+    let pos = positions.get(child.id);
+    if (!pos) {
+      pos = { x: 0, y: 0 };
+      positions.set(child.id, pos);
+    }
+    const justifyMargin = computeJustificationMargin({
+      justifyContent,
+      index: localIndex,
+      count,
+      remainingSpace,
+      reverse: config.reverse
+    });
+    pos[config.primaryAxis] = cursor + childPrimary / 2 * config.reverse + justificationShift + justifyMargin;
+    cursor += config.reverse * (childPrimary + marginEnd);
+    const effectiveAlign = child.alignSelf && child.alignSelf !== AlignSelf.AUTO ? child.alignSelf : alignItems;
+    const isStretchAlign = effectiveAlign === AlignItems.STRETCH;
+    let effectiveWidth = config.isRow ? childPrimary : child.width;
+    let effectiveHeight = config.isRow ? child.height : childPrimary;
+    let isStretched = false;
+    if (isStretchAlign) {
+      if (config.isRow && child.hasExplicitHeight === false) {
+        const stretched = Math.max(
+          0,
+          bandSize - resolvedMargin.top - resolvedMargin.bottom
+        );
+        effectiveHeight = clampDimension({
+          value: stretched,
+          min: child.minHeight,
+          max: child.maxHeight
+        });
+        isStretched = effectiveHeight >= stretched;
+      } else if (!config.isRow && child.hasExplicitWidth === false) {
+        const stretched = Math.max(
+          0,
+          bandSize - resolvedMargin.left - resolvedMargin.right
+        );
+        effectiveWidth = clampDimension({
+          value: stretched,
+          min: child.minWidth,
+          max: child.maxWidth
+        });
+        isStretched = effectiveWidth >= stretched;
+      }
+    }
+    const childCrossSize = config.isRow ? effectiveHeight : effectiveWidth;
+    const alignStrategy = ALIGN_STRATEGIES[effectiveAlign] ?? ALIGN_STRATEGIES[AlignItems.CENTER];
+    pos.width = effectiveWidth;
+    pos.height = effectiveHeight;
+    pos[config.secondaryAxis] = alignStrategy({
+      bandCenter,
+      bandSize,
+      childCrossSize,
+      childMargin: resolvedMargin,
+      isRow: config.isRow,
+      isStretched
+    });
+  }
+}
+function measureWrappedBlockSize(params) {
+  const { children, maxPrimary, gap = 0, isRow } = params;
+  if (children.length === 0) {
+    return { primary: 0, cross: 0 };
+  }
+  const lineCount = partitionFlexLines({
+    children,
+    maxPrimary,
+    gap,
+    isRow,
+    allowWrap: true
+  });
+  let maxLinePrimary = 0;
+  let totalCross = 0;
+  for (let l = 0; l < lineCount; l++) {
+    const line = FLEX_LINE_POOL[l];
+    if (line.baseUsed > maxLinePrimary) {
+      maxLinePrimary = line.baseUsed;
+    }
+    totalCross += line.crossSize;
+  }
+  totalCross += computeGapTotal(lineCount, gap);
+  return {
+    primary: maxLinePrimary,
+    cross: totalCross
+  };
 }
 function computeBlockChildrenLayout(params) {
   const {
@@ -299,6 +595,7 @@ function computeBlockChildrenLayout(params) {
     contentDirection,
     justifyContent,
     alignItems,
+    flexWrap = FlexWrap.NOWRAP,
     children,
     out
   } = params;
@@ -312,35 +609,66 @@ function computeBlockChildrenLayout(params) {
   const innerWidth = containerWidth - pad.left - pad.right;
   const innerHeight = containerHeight - pad.top - pad.bottom;
   const innerPrimary = config.isRow ? innerWidth : innerHeight;
-  const isStretchMode = alignItems === AlignItems.STRETCH;
-  let cursor = getPrimaryStartPos({
+  const innerCross = config.isRow ? innerHeight : innerWidth;
+  const primaryStartPos = getPrimaryStartPos({
     containerWidth,
     containerHeight,
     pad,
     config
   });
-  let usedChildrenSpace = 0;
-  for (let i = 0; i < children.length; i++) {
-    const child = children[i];
-    const childPrimary = config.isRow ? child.width : child.height;
-    const resolvedMargin = toResolvedSpacing(
-      child.margin,
-      SCRATCH_CHILD_MARGIN
-    );
-    const marginStart = getPrimaryMarginStart(resolvedMargin, config);
-    const marginEnd = getPrimaryMarginEnd(resolvedMargin, config);
-    usedChildrenSpace += childPrimary + marginStart + marginEnd;
-    if (i > 0 && gap !== 0) {
-      cursor += gap * config.reverse;
+  const allowWrap = flexWrap !== FlexWrap.NOWRAP;
+  const lineCount = partitionFlexLines({
+    children,
+    maxPrimary: innerPrimary,
+    gap,
+    isRow: config.isRow,
+    allowWrap
+  });
+  if (!allowWrap) {
+    const bandCenter = config.isRow ? (pad.bottom - pad.top) / 2 : (pad.left - pad.right) / 2;
+    layoutFlexLine({
+      children,
+      line: FLEX_LINE_POOL[0],
+      positions,
+      primaryStartPos,
+      innerPrimary,
+      bandCenter,
+      bandSize: innerCross,
+      gap,
+      config,
+      justifyContent,
+      alignItems
+    });
+  } else {
+    const isWrapReverse = flexWrap === FlexWrap.WRAP_REVERSE;
+    const crossDir = config.isRow ? isWrapReverse ? 1 : -1 : isWrapReverse ? -1 : 1;
+    let crossCursor;
+    if (config.isRow) {
+      crossCursor = isWrapReverse ? -containerHeight / 2 + pad.bottom : containerHeight / 2 - pad.top;
+    } else {
+      crossCursor = isWrapReverse ? containerWidth / 2 - pad.right : -containerWidth / 2 + pad.left;
     }
-    cursor += marginStart * config.reverse;
-    let pos = positions.get(child.id);
-    if (!pos) {
-      pos = { x: 0, y: 0 };
-      positions.set(child.id, pos);
+    for (let l = 0; l < lineCount; l++) {
+      const line = FLEX_LINE_POOL[l];
+      if (l > 0 && gap !== 0) {
+        crossCursor += gap * crossDir;
+      }
+      const bandCenter = crossCursor + line.crossSize / 2 * crossDir;
+      layoutFlexLine({
+        children,
+        line,
+        positions,
+        primaryStartPos,
+        innerPrimary,
+        bandCenter,
+        bandSize: line.crossSize,
+        gap,
+        config,
+        justifyContent,
+        alignItems
+      });
+      crossCursor += line.crossSize * crossDir;
     }
-    pos[config.primaryAxis] = cursor + childPrimary / 2 * config.reverse;
-    cursor += config.reverse * (childPrimary + marginEnd);
   }
   if (positions.size > children.length) {
     ACTIVE_CHILD_IDS.clear();
@@ -353,67 +681,6 @@ function computeBlockChildrenLayout(params) {
       }
     }
     ACTIVE_CHILD_IDS.clear();
-  }
-  const usedSpace = usedChildrenSpace + computeGapTotal(children.length, gap);
-  const remainingSpace = innerPrimary - usedSpace;
-  const shiftStrategy = JUSTIFY_SHIFT_STRATEGIES[justifyContent] ?? JUSTIFY_SHIFT_STRATEGIES[JustifyContent.START];
-  const justificationShift = shiftStrategy(remainingSpace) * config.reverse;
-  const alignStrategy = ALIGN_STRATEGIES[alignItems] ?? ALIGN_STRATEGIES[AlignItems.CENTER];
-  for (let i = 0; i < children.length; i++) {
-    const child = children[i];
-    const pos = positions.get(child.id);
-    const resolvedMargin = toResolvedSpacing(
-      child.margin,
-      SCRATCH_CHILD_MARGIN
-    );
-    const justifyMargin = computeJustificationMargin({
-      justifyContent,
-      index: i,
-      count: children.length,
-      remainingSpace,
-      reverse: config.reverse
-    });
-    let effectiveWidth = child.width;
-    let effectiveHeight = child.height;
-    let isStretched = false;
-    if (isStretchMode) {
-      if (config.isRow && child.hasExplicitHeight === false) {
-        const stretched = Math.max(
-          0,
-          innerHeight - resolvedMargin.top - resolvedMargin.bottom
-        );
-        effectiveHeight = clampDimension({
-          value: stretched,
-          min: child.minHeight,
-          max: child.maxHeight
-        });
-        isStretched = effectiveHeight >= stretched;
-      } else if (!config.isRow && child.hasExplicitWidth === false) {
-        const stretched = Math.max(
-          0,
-          innerWidth - resolvedMargin.left - resolvedMargin.right
-        );
-        effectiveWidth = clampDimension({
-          value: stretched,
-          min: child.minWidth,
-          max: child.maxWidth
-        });
-        isStretched = effectiveWidth >= stretched;
-      }
-    }
-    const childCrossSize = config.isRow ? effectiveHeight : effectiveWidth;
-    pos.width = effectiveWidth;
-    pos.height = effectiveHeight;
-    pos[config.primaryAxis] += justificationShift + justifyMargin;
-    pos[config.secondaryAxis] = alignStrategy({
-      containerWidth,
-      containerHeight,
-      pad,
-      childCrossSize,
-      childMargin: resolvedMargin,
-      isRow: config.isRow,
-      isStretched
-    });
   }
   return positions;
 }
@@ -653,6 +920,12 @@ function createLinesResult(interLine) {
   lines.interLine = interLine;
   return lines;
 }
+const VERTICAL_ALIGN_STRATEGIES = {
+  [VerticalAlign.TOP]: ({ lineOffsetY, itemHeight }) => lineOffsetY - itemHeight,
+  [VerticalAlign.MIDDLE]: ({ lineOffsetY, lineHeight, itemHeight }) => lineOffsetY - (lineHeight + itemHeight) / 2,
+  [VerticalAlign.BOTTOM]: ({ lineOffsetY, lineHeight }) => lineOffsetY - lineHeight,
+  [VerticalAlign.BASELINE]: ({ lineOffsetY, lineBase }) => lineOffsetY - lineBase
+};
 function computeLineWidth(line) {
   const firstInline = line[0];
   const lastInline = line[line.length - 1];
@@ -732,6 +1005,16 @@ function computeInlineLines(params) {
         maxWidth = line.width;
       }
       for (const inline of line) {
+        if (inline.verticalAlign !== void 0) {
+          const alignStrategy = VERTICAL_ALIGN_STRATEGIES[inline.verticalAlign] ?? VERTICAL_ALIGN_STRATEGIES[VerticalAlign.TOP];
+          inline.offsetY = alignStrategy({
+            lineOffsetY,
+            lineHeight: line.lineHeight,
+            lineBase: line.lineBase,
+            itemHeight: inline.height
+          });
+          continue;
+        }
         inline.offsetY = lineOffsetY - inline.height - inline.anchor;
         if (inline.lineHeight !== void 0 && inline.lineBase !== void 0 && inline.lineHeight < line.lineHeight) {
           inline.offsetY -= line.lineBase - inline.lineBase;
@@ -1376,7 +1659,8 @@ const PROPERTY_REGISTRY = {
     dirtyFlags: DirtyFlag.Layout,
     parseOnInlineBlock: true,
     parseOnBlockBestFit: true,
-    propagateLayoutToRoot: true
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true
   },
   height: {
     defaultValue: () => void 0,
@@ -1384,7 +1668,8 @@ const PROPERTY_REGISTRY = {
     dirtyFlags: DirtyFlag.Layout,
     parseOnInlineBlock: true,
     parseOnBlockBestFit: true,
-    propagateLayoutToRoot: true
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true
   },
   minWidth: {
     defaultValue: () => void 0,
@@ -1392,7 +1677,8 @@ const PROPERTY_REGISTRY = {
     dirtyFlags: DirtyFlag.Layout,
     parseOnInlineBlock: true,
     parseOnBlockBestFit: true,
-    propagateLayoutToRoot: true
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true
   },
   maxWidth: {
     defaultValue: () => void 0,
@@ -1400,7 +1686,8 @@ const PROPERTY_REGISTRY = {
     dirtyFlags: DirtyFlag.Layout,
     parseOnInlineBlock: true,
     parseOnBlockBestFit: true,
-    propagateLayoutToRoot: true
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true
   },
   minHeight: {
     defaultValue: () => void 0,
@@ -1408,7 +1695,8 @@ const PROPERTY_REGISTRY = {
     dirtyFlags: DirtyFlag.Layout,
     parseOnInlineBlock: true,
     parseOnBlockBestFit: true,
-    propagateLayoutToRoot: true
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true
   },
   maxHeight: {
     defaultValue: () => void 0,
@@ -1416,7 +1704,8 @@ const PROPERTY_REGISTRY = {
     dirtyFlags: DirtyFlag.Layout,
     parseOnInlineBlock: true,
     parseOnBlockBestFit: true,
-    propagateLayoutToRoot: true
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true
   },
   padding: {
     defaultValue: () => DEFAULT_PADDING,
@@ -1430,7 +1719,9 @@ const PROPERTY_REGISTRY = {
     defaultValue: () => DEFAULT_MARGIN,
     inheritable: false,
     dirtyFlags: DirtyFlag.Layout,
-    propagateLayoutToRoot: true
+    parseOnInlineBlock: true,
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true
   },
   gap: {
     defaultValue: () => DEFAULT_GAP,
@@ -1536,11 +1827,46 @@ const PROPERTY_REGISTRY = {
     dirtyFlags: DirtyFlag.Layout,
     propagateLayoutToRoot: true
   },
+  alignSelf: {
+    defaultValue: () => AlignSelf.AUTO,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Layout,
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true
+  },
   contentDirection: {
     defaultValue: () => ContentDirection.COLUMN,
     inheritable: false,
     dirtyFlags: DirtyFlag.Layout,
     propagateLayoutToRoot: true
+  },
+  flexWrap: {
+    defaultValue: () => FlexWrap.NOWRAP,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Layout,
+    propagateLayoutToRoot: true
+  },
+  flexGrow: {
+    defaultValue: () => 0,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Layout,
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true
+  },
+  flexShrink: {
+    defaultValue: () => 0,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Layout,
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true
+  },
+  verticalAlign: {
+    defaultValue: () => VerticalAlign.TOP,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Layout,
+    parseOnInlineBlock: true,
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true
   },
   backgroundColor: {
     defaultValue: () => DEFAULT_BG_COLOR,
@@ -1698,7 +2024,7 @@ class StyleStore {
       if (descriptor.propagateLayoutToRoot) {
         propagateLayoutToRoot = true;
       }
-      if (key === "width" || key === "height" || key === "margin" || key === "minWidth" || key === "maxWidth" || key === "minHeight" || key === "maxHeight") {
+      if (descriptor.affectsOuterBox) {
         affectsOuterBox = true;
       }
       if (descriptor.parseOnText && (nodeKind.isText || descriptor.inheritable)) {
@@ -2748,6 +3074,9 @@ class UINode extends Object3D {
     if (!this.isBlock && !this.isInlineBlock) {
       return false;
     }
+    if (this.getFlexGrow() > 0 || this.getFlexShrink() > 0) {
+      return false;
+    }
     return this.styles.getLocal("width") !== void 0 && this.styles.getLocal("height") !== void 0;
   }
   getLayoutBoundaryRoot() {
@@ -2801,8 +3130,23 @@ class UINode extends Object3D {
   getAlignItems() {
     return this.styles.get("alignItems");
   }
+  getAlignSelf() {
+    return this.styles.get("alignSelf");
+  }
   getContentDirection() {
     return this.styles.get("contentDirection");
+  }
+  getFlexWrap() {
+    return this.styles.get("flexWrap");
+  }
+  getFlexGrow() {
+    return this.styles.get("flexGrow");
+  }
+  getFlexShrink() {
+    return this.styles.get("flexShrink");
+  }
+  getVerticalAlign() {
+    return this.styles.get("verticalAlign");
   }
   getBestFit() {
     return this.styles.get("bestFit");
@@ -3135,6 +3479,14 @@ class Block extends UINode {
         max: maxW
       });
     }
+    if (this.childrenBoxes.length > 0 && this.getFlexWrap() !== FlexWrap.NOWRAP) {
+      const wrapped = this.measureWrappedBoxesSize(false);
+      return clampDimension({
+        value: wrapped.width + padX,
+        min: minW,
+        max: maxW
+      });
+    }
     return clampDimension({
       value: this.computeIntrinsicInnerWidth(false) + padX,
       min: minW,
@@ -3165,6 +3517,14 @@ class Block extends UINode {
       const inlineHeight = this.measureHomogeneousInlineSize().height;
       return clampDimension({
         value: inlineHeight + padY,
+        min: minH,
+        max: maxH
+      });
+    }
+    if (this.childrenBoxes.length > 0 && this.getFlexWrap() !== FlexWrap.NOWRAP) {
+      const wrapped = this.measureWrappedBoxesSize(false);
+      return clampDimension({
+        value: wrapped.height + padY,
         min: minH,
         max: maxH
       });
@@ -3222,6 +3582,12 @@ class Block extends UINode {
       const inlineSize = this.measureHomogeneousInlineSize();
       rawWidth = localWidth ?? inlineSize.width + padX;
       rawHeight = localHeight ?? inlineSize.height + padY;
+    } else if (this.childrenBoxes.length > 0 && this.getFlexWrap() !== FlexWrap.NOWRAP) {
+      this.anonymousRuns.length = 0;
+      this.anonymousRunsMeasuredWidth = -1;
+      const wrapped = this.measureWrappedBoxesSize(true);
+      rawWidth = localWidth ?? wrapped.width + padX;
+      rawHeight = localHeight ?? wrapped.height + padY;
     } else {
       this.anonymousRuns.length = 0;
       this.anonymousRunsMeasuredWidth = -1;
@@ -3322,7 +3688,7 @@ class Block extends UINode {
       this.computeMixedLayout(bestFitRanInUpdate);
     } else {
       if (this.childrenInlines.length > 0) {
-        const isStretchedAutoHeight = this.styles.getLocal("height") === void 0 && this.layoutWidth !== this.measuredWidth;
+        const isStretchedAutoHeight = this.styles.getLocal("height") === void 0 && this.layoutWidth !== this.measuredWidth && this.layoutHeight === this.measuredHeight;
         if (isStretchedAutoHeight) {
           const pad = this.getResolvedPadding();
           const innerW = Math.max(0, this.layoutWidth - pad.left - pad.right);
@@ -3373,7 +3739,7 @@ class Block extends UINode {
       this.childrenPos.clear();
       return;
     }
-    const inputs = this.fillLayoutBoxInputsBuffer();
+    const inputs = this.fillLayoutBoxInputsBuffer(true);
     computeBlockChildrenLayout({
       containerWidth: this.layoutWidth,
       containerHeight: this.layoutHeight,
@@ -3382,6 +3748,7 @@ class Block extends UINode {
       contentDirection: this.getContentDirection(),
       justifyContent: this.getJustifyContent(),
       alignItems: this.getAlignItems(),
+      flexWrap: this.getFlexWrap(),
       children: inputs,
       out: this.childrenPos
     });
@@ -3470,21 +3837,24 @@ class Block extends UINode {
     }
     return total + computeGapTotal(this.childrenBoxes.length, this.getGap());
   }
-  fillLayoutBoxInputsBuffer() {
+  fillLayoutBoxInputsBuffer(useMeasured) {
     const count = this.childrenBoxes.length;
     const buffer = this.layoutBoxInputsBuffer;
     buffer.length = count;
     for (let i = 0; i < count; i++) {
       const child = this.childrenBoxes[i];
       const margin = child.getResolvedMargin();
-      const width = child.getMeasuredWidth();
-      const height = child.getMeasuredHeight();
+      const width = useMeasured ? child.getMeasuredWidth() : child.getWidth();
+      const height = useMeasured ? child.getMeasuredHeight() : child.getHeight();
       const hasExplicitWidth = child.styles.getLocal("width") !== void 0;
       const hasExplicitHeight = child.styles.getLocal("height") !== void 0;
       const minWidth = child.styles.getLocal("minWidth");
       const maxWidth = child.styles.getLocal("maxWidth");
       const minHeight = child.styles.getLocal("minHeight");
       const maxHeight = child.styles.getLocal("maxHeight");
+      const flexGrow = child.getFlexGrow();
+      const flexShrink = child.getFlexShrink();
+      const alignSelf = child.getAlignSelf();
       const existing = buffer[i];
       if (existing) {
         existing.id = child.id;
@@ -3497,6 +3867,9 @@ class Block extends UINode {
         existing.maxWidth = maxWidth;
         existing.minHeight = minHeight;
         existing.maxHeight = maxHeight;
+        existing.flexGrow = flexGrow;
+        existing.flexShrink = flexShrink;
+        existing.alignSelf = alignSelf;
       } else {
         buffer[i] = {
           id: child.id,
@@ -3508,11 +3881,47 @@ class Block extends UINode {
           minWidth,
           maxWidth,
           minHeight,
-          maxHeight
+          maxHeight,
+          flexGrow,
+          flexShrink,
+          alignSelf
         };
       }
     }
     return buffer;
+  }
+  measureWrappedBoxesSize(useMeasured) {
+    const direction = this.getContentDirection();
+    const isRow = direction === ContentDirection.ROW || direction === ContentDirection.ROW_REVERSE;
+    const pad = this.getResolvedPadding();
+    const maxPrimary = isRow ? this.resolveAvailableInlineWidth() : this.resolveAvailablePrimaryHeight(pad);
+    const inputs = this.fillLayoutBoxInputsBuffer(useMeasured);
+    const wrapped = measureWrappedBlockSize({
+      children: inputs,
+      maxPrimary,
+      gap: this.getGap(),
+      isRow
+    });
+    return isRow ? { width: wrapped.primary, height: wrapped.cross } : { width: wrapped.cross, height: wrapped.primary };
+  }
+  resolveAvailablePrimaryHeight(pad) {
+    const padY = pad.top + pad.bottom;
+    const localHeight = this.styles.getLocal("height");
+    const minH = this.styles.getLocal("minHeight");
+    const maxH = this.styles.getLocal("maxHeight");
+    if (localHeight !== void 0) {
+      const clampedH = clampDimension({
+        value: localHeight,
+        min: minH,
+        max: maxH
+      });
+      return Math.max(0, clampedH - padY);
+    }
+    if (maxH !== void 0) {
+      const effectiveMax = minH !== void 0 && minH > maxH ? minH : maxH;
+      return Math.max(0, effectiveMax - padY);
+    }
+    return Number.POSITIVE_INFINITY;
   }
   resolveAvailableInlineWidth() {
     const pad = this.getResolvedPadding();
@@ -3553,6 +3962,22 @@ class Block extends UINode {
     const runs = this.buildMeasuredMixedRuns(inlineWidth);
     const direction = this.getContentDirection();
     const isRow = direction === ContentDirection.ROW || direction === ContentDirection.ROW_REVERSE;
+    if (this.getFlexWrap() !== FlexWrap.NOWRAP) {
+      const pad = this.getResolvedPadding();
+      const maxPrimary = isRow ? inlineWidth : this.resolveAvailablePrimaryHeight(pad);
+      const inputs = this.fillMixedLayoutInputsBuffer({
+        runs,
+        useMeasured,
+        isRow
+      });
+      const wrapped = measureWrappedBlockSize({
+        children: inputs,
+        maxPrimary,
+        gap: this.getGap(),
+        isRow
+      });
+      return isRow ? { width: wrapped.primary, height: wrapped.cross } : { width: wrapped.cross, height: wrapped.primary };
+    }
     let totalPrimary = 0;
     let maxCross = 0;
     let flowCount = 0;
@@ -3604,6 +4029,54 @@ class Block extends UINode {
     totalPrimary += computeGapTotal(flowCount, this.getGap());
     return isRow ? { width: totalPrimary, height: maxCross } : { width: maxCross, height: totalPrimary };
   }
+  fillMixedLayoutInputsBuffer(params) {
+    const { runs, useMeasured, isRow } = params;
+    const buffer = this.layoutBoxInputsBuffer;
+    let bufferIndex = 0;
+    let runIndex = 0;
+    let inRun = false;
+    for (let i = 0; i < this.childrenUIs.length; i++) {
+      const child = this.childrenUIs[i];
+      if (child.isInline) {
+        if (!inRun) {
+          const run = runs[runIndex++];
+          inRun = true;
+          this.writeBufferEntry(bufferIndex++, {
+            id: run.id,
+            width: run.width,
+            height: run.height,
+            margin: ZERO_SPACING,
+            hasExplicitWidth: isRow,
+            hasExplicitHeight: true
+          });
+        }
+        continue;
+      }
+      inRun = false;
+      if (!child.isBoxComponent) {
+        continue;
+      }
+      const width = useMeasured ? child.getMeasuredWidth() : child.getWidth();
+      const height = useMeasured ? child.getMeasuredHeight() : child.getHeight();
+      this.writeBufferEntry(bufferIndex++, {
+        id: child.id,
+        width,
+        height,
+        margin: child.getResolvedMargin(),
+        hasExplicitWidth: child.styles.getLocal("width") !== void 0,
+        hasExplicitHeight: child.styles.getLocal("height") !== void 0,
+        minWidth: child.styles.getLocal("minWidth"),
+        maxWidth: child.styles.getLocal("maxWidth"),
+        minHeight: child.styles.getLocal("minHeight"),
+        maxHeight: child.styles.getLocal("maxHeight"),
+        flexGrow: child.getFlexGrow(),
+        flexShrink: child.getFlexShrink(),
+        alignSelf: child.getAlignSelf()
+      });
+    }
+    buffer.length = bufferIndex;
+    return buffer;
+  }
   buildMeasuredMixedRuns(availableInlineWidth) {
     const runs = [];
     let currentRun = null;
@@ -3649,7 +4122,7 @@ class Block extends UINode {
     const widthChangedFromMeasure = this.layoutWidth !== this.measuredWidth;
     const needsRebuild = forceRebuildRuns || this.anonymousRuns.length === 0 || widthChangedFromMeasure && this.anonymousRunsMeasuredWidth !== innerWidth;
     if (needsRebuild) {
-      if (widthChangedFromMeasure && this.styles.getLocal("height") === void 0) {
+      if (widthChangedFromMeasure && this.styles.getLocal("height") === void 0 && this.layoutHeight === this.measuredHeight) {
         const resynced = this.measureMixedContentSize(true, innerWidth);
         const nextHeight = clampDimension({
           value: resynced.height + pad.top + pad.bottom,
@@ -3667,45 +4140,11 @@ class Block extends UINode {
       }
     }
     const runs = this.anonymousRuns;
-    const buffer = this.layoutBoxInputsBuffer;
-    let bufferIndex = 0;
-    let runIndex = 0;
-    let inRun = false;
-    for (let i = 0; i < this.childrenUIs.length; i++) {
-      const child = this.childrenUIs[i];
-      if (child.isInline) {
-        if (!inRun) {
-          const run = runs[runIndex++];
-          inRun = true;
-          this.writeBufferEntry(bufferIndex++, {
-            id: run.id,
-            width: run.width,
-            height: run.height,
-            margin: ZERO_SPACING,
-            hasExplicitWidth: isRow,
-            hasExplicitHeight: true
-          });
-        }
-        continue;
-      }
-      inRun = false;
-      if (!child.isBoxComponent) {
-        continue;
-      }
-      this.writeBufferEntry(bufferIndex++, {
-        id: child.id,
-        width: child.getMeasuredWidth(),
-        height: child.getMeasuredHeight(),
-        margin: child.getResolvedMargin(),
-        hasExplicitWidth: child.styles.getLocal("width") !== void 0,
-        hasExplicitHeight: child.styles.getLocal("height") !== void 0,
-        minWidth: child.styles.getLocal("minWidth"),
-        maxWidth: child.styles.getLocal("maxWidth"),
-        minHeight: child.styles.getLocal("minHeight"),
-        maxHeight: child.styles.getLocal("maxHeight")
-      });
-    }
-    buffer.length = bufferIndex;
+    const buffer = this.fillMixedLayoutInputsBuffer({
+      runs,
+      useMeasured: true,
+      isRow
+    });
     computeBlockChildrenLayout({
       containerWidth: this.layoutWidth,
       containerHeight: this.layoutHeight,
@@ -3714,6 +4153,7 @@ class Block extends UINode {
       contentDirection: direction,
       justifyContent: this.getJustifyContent(),
       alignItems: this.getAlignItems(),
+      flexWrap: this.getFlexWrap(),
       children: buffer,
       out: this.childrenPos
     });
@@ -3772,6 +4212,9 @@ class Block extends UINode {
       existing.maxWidth = entry.maxWidth;
       existing.minHeight = entry.minHeight;
       existing.maxHeight = entry.maxHeight;
+      existing.flexGrow = entry.flexGrow;
+      existing.flexShrink = entry.flexShrink;
+      existing.alignSelf = entry.alignSelf;
     } else {
       this.layoutBoxInputsBuffer[index] = entry;
     }
@@ -3872,48 +4315,54 @@ class InlineBlock extends Block {
         `inlineBlock has no height. Set to ${DEFAULT_INLINE_BLOCK_SIZE} by default`
       );
     }
-    const nextWidth = clampDimension({
+    const boxWidth = clampDimension({
       value: localWidth ?? DEFAULT_INLINE_BLOCK_SIZE,
       min: this.styles.getLocal("minWidth"),
       max: this.styles.getLocal("maxWidth")
     });
-    const nextHeight = clampDimension({
+    const boxHeight = clampDimension({
       value: localHeight ?? DEFAULT_INLINE_BLOCK_SIZE,
       min: this.styles.getLocal("minHeight"),
       max: this.styles.getLocal("maxHeight")
     });
+    const margin = this.getResolvedMargin();
+    const outerWidth = boxWidth + margin.left + margin.right;
+    const outerHeight = boxHeight + margin.top + margin.bottom;
+    const verticalAlign = this.getVerticalAlign();
     if (this.inlines && this.inlines.length > 0) {
       const box = this.inlines[0];
-      box.width = nextWidth;
-      box.height = nextHeight;
+      box.width = outerWidth;
+      box.height = outerHeight;
       box.anchor = 0;
       box.lineBreak = LineBreakKind.POSSIBLE;
+      box.verticalAlign = verticalAlign;
     } else {
       this.inlines = [
         {
-          width: nextWidth,
-          height: nextHeight,
+          width: outerWidth,
+          height: outerHeight,
           anchor: 0,
           offsetX: 0,
           offsetY: 0,
-          lineBreak: LineBreakKind.POSSIBLE
+          lineBreak: LineBreakKind.POSSIBLE,
+          verticalAlign
         }
       ];
     }
   }
   measureLayout() {
     super.measureLayout();
-    if (this.measuredWidth === 0 && this.inlines && this.inlines.length > 0) {
+    if (this.measuredWidth === 0) {
       this.measuredWidth = clampDimension({
-        value: this.inlines[0].width,
+        value: DEFAULT_INLINE_BLOCK_SIZE,
         min: this.styles.getLocal("minWidth"),
         max: this.styles.getLocal("maxWidth")
       });
       this.layoutWidth = this.measuredWidth;
     }
-    if (this.measuredHeight === 0 && this.inlines && this.inlines.length > 0) {
+    if (this.measuredHeight === 0) {
       this.measuredHeight = clampDimension({
-        value: this.inlines[0].height,
+        value: DEFAULT_INLINE_BLOCK_SIZE,
         min: this.styles.getLocal("minHeight"),
         max: this.styles.getLocal("maxHeight")
       });
@@ -3928,9 +4377,10 @@ class InlineBlock extends Block {
     const height = this.layoutHeight;
     if (this.inlines && this.inlines.length > 0) {
       const box = this.inlines[0];
+      const margin = this.getResolvedMargin();
       this.position.set(
-        box.width / 2 + box.offsetX,
-        box.height / 2 + box.offsetY,
+        box.offsetX + margin.left + width / 2,
+        box.offsetY + margin.bottom + height / 2,
         0
       );
     }
@@ -8923,36 +9373,39 @@ class Keyboard extends UINode {
   }
 }
 export {
-  isSharedGeometry as $,
-  AlignItems as A,
+  createFontAsset as $,
+  AlignSelf as A,
   Block as B,
   ContentDirection as C,
   DEFAULT_KEYBOARD_HEIGHT as D,
   EL_KEYMAP as E,
   FR_KEYMAP as F,
-  Frame as G,
-  MaterialController as H,
+  FontKerning as G,
+  FontRegistry as H,
   InlineBlock as I,
   JustifyContent as J,
   KEY_OBJECT_TYPE as K,
-  StateController as L,
+  Frame as L,
   MSDFTextRenderer as M,
   NORD_KEYMAP as N,
-  StyleStore as O,
+  MaterialController as O,
   PROPERTY_REGISTRY as P,
-  TextType as Q,
+  StateController as Q,
   RU_KEYMAP as R,
   SINGLE_CHARSET_COUNT as S,
   TextRendererRegistry as T,
   UIContext as U,
-  UINode as V,
+  VerticalAlign as V,
   Whitespace as W,
-  UpdateScheduler as X,
-  createFontAsset as Y,
-  disposeSharedFrameGeometry as Z,
-  getSharedFrameGeometry as _,
+  StyleStore as X,
+  TextType as Y,
+  UINode as Z,
+  UpdateScheduler as _,
   DEFAULT_KEYBOARD_ICON_SCALE as a,
-  resolveSpacing as a0,
+  disposeSharedFrameGeometry as a0,
+  getSharedFrameGeometry as a1,
+  isSharedGeometry as a2,
+  resolveSpacing as a3,
   DEFAULT_KEYBOARD_LANGUAGE as b,
   DEFAULT_KEYBOARD_MARGIN as c,
   DEFAULT_KEYBOARD_PADDING as d,
@@ -8971,12 +9424,12 @@ export {
   TransitionController as q,
   Easings as r,
   DirtyFlag as s,
-  TextAlign as t,
-  Text as u,
-  BackgroundSize as v,
-  BestFit as w,
-  ClippingController as x,
-  FontKerning as y,
-  FontRegistry as z
+  FlexWrap as t,
+  AlignItems as u,
+  TextAlign as v,
+  Text as w,
+  BackgroundSize as x,
+  BestFit as y,
+  ClippingController as z
 };
-//# sourceMappingURL=keyboard-wctv9DLw.js.map
+//# sourceMappingURL=keyboard-C7d30Nng.js.map

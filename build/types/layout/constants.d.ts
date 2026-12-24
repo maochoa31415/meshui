@@ -21,6 +21,27 @@ export declare const AlignItems: {
     readonly STRETCH: "stretch";
 };
 export type AlignItemsValue = (typeof AlignItems)[keyof typeof AlignItems];
+export declare const AlignSelf: {
+    readonly AUTO: "auto";
+    readonly START: "start";
+    readonly CENTER: "center";
+    readonly END: "end";
+    readonly STRETCH: "stretch";
+};
+export type AlignSelfValue = (typeof AlignSelf)[keyof typeof AlignSelf];
+export declare const FlexWrap: {
+    readonly NOWRAP: "nowrap";
+    readonly WRAP: "wrap";
+    readonly WRAP_REVERSE: "wrap-reverse";
+};
+export type FlexWrapValue = (typeof FlexWrap)[keyof typeof FlexWrap];
+export declare const VerticalAlign: {
+    readonly TOP: "top";
+    readonly MIDDLE: "middle";
+    readonly BOTTOM: "bottom";
+    readonly BASELINE: "baseline";
+};
+export type VerticalAlignValue = (typeof VerticalAlign)[keyof typeof VerticalAlign];
 export declare const TextAlign: {
     readonly LEFT: "left";
     readonly RIGHT: "right";

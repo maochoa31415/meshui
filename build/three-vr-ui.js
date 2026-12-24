@@ -1,8 +1,8 @@
 var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-import { M as MSDFTextRenderer, T as TextRendererRegistry, n as getDefaultKeymapRegistry, m as KeymapRegistry, o as getDefaultUIContext, p as createUIContext, U as UIContext, q as TransitionController, r as Easings, s as DirtyFlag, C as ContentDirection, A as AlignItems, J as JustifyContent, W as Whitespace, t as TextAlign, k as Keyboard, I as InlineBlock, u as Text, B as Block } from "./keyboard-wctv9DLw.js";
-import { v, w, x, y, z, G, H, P, L, O, Q, V, X, Y, Z, _, $, a0 } from "./keyboard-wctv9DLw.js";
+import { M as MSDFTextRenderer, T as TextRendererRegistry, n as getDefaultKeymapRegistry, m as KeymapRegistry, o as getDefaultUIContext, p as createUIContext, U as UIContext, q as TransitionController, r as Easings, s as DirtyFlag, t as FlexWrap, C as ContentDirection, A as AlignSelf, u as AlignItems, J as JustifyContent, W as Whitespace, V as VerticalAlign, v as TextAlign, k as Keyboard, I as InlineBlock, w as Text, B as Block } from "./keyboard-C7d30Nng.js";
+import { x, y, z, G, H, L, O, P, Q, X, Y, Z, _, $, a0, a1, a2, a3 } from "./keyboard-C7d30Nng.js";
 import { Group, Color, Vector3, CircleGeometry, MeshBasicMaterial, Mesh, RingGeometry, ShaderMaterial, DoubleSide, Ray, Raycaster, Vector2 } from "three";
 const DEFAULT_COLOR = 16777215;
 const DEFAULT_HOVER_COLOR = 3718648;
@@ -711,10 +711,13 @@ const ThreeVRUI = {
   FontLibrary,
   update,
   TextAlign,
+  VerticalAlign,
   Whitespace,
   JustifyContent,
   AlignItems,
+  AlignSelf,
   ContentDirection,
+  FlexWrap,
   DirtyFlag,
   Easings,
   GazePointer,
@@ -732,17 +735,19 @@ const ThreeVRUI = {
 const ThreeMeshUI = ThreeVRUI;
 export {
   AlignItems,
-  v as BackgroundSize,
-  w as BestFit,
+  AlignSelf,
+  x as BackgroundSize,
+  y as BestFit,
   Block,
-  x as ClippingController,
+  z as ClippingController,
   ContentDirection,
   DirtyFlag,
   Easings,
-  y as FontKerning,
+  FlexWrap,
+  G as FontKerning,
   FontLibrary,
-  z as FontRegistry,
-  G as Frame,
+  H as FontRegistry,
+  L as Frame,
   GazePointer,
   GazeReticle,
   InlineBlock,
@@ -751,30 +756,31 @@ export {
   Keyboard,
   KeymapRegistry,
   MSDFTextRenderer,
-  H as MaterialController,
+  O as MaterialController,
   P as PROPERTY_REGISTRY,
-  L as StateController,
-  O as StyleStore,
+  Q as StateController,
+  X as StyleStore,
   Text,
   TextAlign,
   TextRendererRegistry,
-  Q as TextType,
+  Y as TextType,
   ThreeMeshUI,
   ThreeVRUI,
   TransitionController,
   UIContext,
-  V as UINode,
-  X as UpdateScheduler,
+  Z as UINode,
+  _ as UpdateScheduler,
+  VerticalAlign,
   Whitespace,
-  Y as createFontAsset,
+  $ as createFontAsset,
   createUIContext,
   ThreeVRUI as default,
-  Z as disposeSharedFrameGeometry,
+  a0 as disposeSharedFrameGeometry,
   getDefaultKeymapRegistry,
   getDefaultUIContext,
-  _ as getSharedFrameGeometry,
-  $ as isSharedGeometry,
-  a0 as resolveSpacing,
+  a1 as getSharedFrameGeometry,
+  a2 as isSharedGeometry,
+  a3 as resolveSpacing,
   update
 };
 //# sourceMappingURL=three-vr-ui.js.map

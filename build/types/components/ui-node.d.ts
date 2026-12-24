@@ -74,7 +74,12 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     getTextType(): string;
     getJustifyContent(): StyleProperties['justifyContent'];
     getAlignItems(): StyleProperties['alignItems'];
+    getAlignSelf(): StyleProperties['alignSelf'];
     getContentDirection(): StyleProperties['contentDirection'];
+    getFlexWrap(): StyleProperties['flexWrap'];
+    getFlexGrow(): number;
+    getFlexShrink(): number;
+    getVerticalAlign(): StyleProperties['verticalAlign'];
     getBestFit(): StyleProperties['bestFit'];
     getOffset(): number;
     getSide(): Side;

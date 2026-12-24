@@ -1,7 +1,9 @@
 import type { ResolvedSpacing } from '../core/types'
 import {
   AlignItems,
+  AlignSelf,
   ContentDirection,
+  FlexWrap,
   JustifyContent,
   type AlignItemsValue,
   type ContentDirectionValue,
@@ -22,6 +24,14 @@ interface DirectionConfig {
   readonly reverse: 1 | -1
   readonly primaryAxis: 'x' | 'y'
   readonly secondaryAxis: 'x' | 'y'
+}
+
+interface FlexLine {
+  startIndex: number
+  endIndex: number
+  baseUsed: number
+  crossSize: number
+  hasFlex: boolean
 }
 
 const DIRECTION_CONFIGS: Record<ContentDirectionValue, DirectionConfig> = {
@@ -65,153 +75,8 @@ const JUSTIFY_SHIFT_STRATEGIES: Record<
   [JustifyContent.SPACE_EVENLY]: () => 0,
 }
 
-interface JustificationMarginParams {
-  readonly justifyContent: JustifyContentValue
-  readonly index: number
-  readonly count: number
-  readonly remainingSpace: number
-  readonly reverse: 1 | -1
-}
-
-function computeJustificationMargin(
-  params: JustificationMarginParams,
-): number {
-  const { justifyContent, index, count, remainingSpace, reverse } = params
-
-  if (remainingSpace <= 0 || count <= 1) {
-    return 0
-  }
-
-  if (justifyContent === JustifyContent.SPACE_BETWEEN) {
-    return ((remainingSpace / (count - 1)) * reverse) * index
-  }
-
-  if (justifyContent === JustifyContent.SPACE_EVENLY) {
-    return ((remainingSpace / (count + 1)) * reverse) * (index + 1)
-  }
-
-  if (justifyContent === JustifyContent.SPACE_AROUND) {
-    const step = (remainingSpace / count) * reverse
-
-    return step / 2 + step * index
-  }
-
-  return 0
-}
-
-interface AlignOffsetParams {
-  readonly containerWidth: number
-  readonly containerHeight: number
-  readonly pad: ResolvedSpacing
-  readonly childCrossSize: number
-  readonly childMargin: ResolvedSpacing
-  readonly isRow: boolean
-  readonly isStretched: boolean
-}
-
-type AlignStrategy = (params: AlignOffsetParams) => number
-
-function alignStart(params: AlignOffsetParams): number {
-  const {
-    containerWidth,
-    containerHeight,
-    pad,
-    childCrossSize,
-    childMargin,
-    isRow,
-  } = params
-
-  if (isRow) {
-    const topEdge = containerHeight / 2 - pad.top
-
-    return topEdge - childCrossSize / 2 - childMargin.top
-  }
-
-  const leftEdge = -containerWidth / 2 + pad.left
-
-  return leftEdge + childCrossSize / 2 + childMargin.left
-}
-
-function alignCenter(params: AlignOffsetParams): number {
-  const { pad, childMargin, isRow } = params
-
-  if (isRow) {
-    return (pad.bottom - pad.top + childMargin.bottom - childMargin.top) / 2
-  }
-
-  return (pad.left - pad.right + childMargin.left - childMargin.right) / 2
-}
-
-const ALIGN_STRATEGIES: Record<AlignItemsValue, AlignStrategy> = {
-  [AlignItems.CENTER]: alignCenter,
-  [AlignItems.STRETCH]: (params) => {
-    if (params.isStretched) {
-      return alignCenter(params)
-    }
-
-    return alignStart(params)
-  },
-  [AlignItems.START]: alignStart,
-  [AlignItems.END]: ({
-    containerWidth,
-    containerHeight,
-    pad,
-    childCrossSize,
-    childMargin,
-    isRow,
-  }) => {
-    if (isRow) {
-      const bottomEdge = -containerHeight / 2 + pad.bottom
-
-      return bottomEdge + childCrossSize / 2 + childMargin.bottom
-    }
-
-    const rightEdge = containerWidth / 2 - pad.right
-
-    return rightEdge - childCrossSize / 2 - childMargin.right
-  },
-}
-
-function getPrimaryStartPos(params: {
-  readonly containerWidth: number
-  readonly containerHeight: number
-  readonly pad: ResolvedSpacing
-  readonly config: DirectionConfig
-}): number {
-  const { containerWidth, containerHeight, pad, config } = params
-
-  if (config.isRow) {
-    return config.reverse === 1
-      ? -containerWidth / 2 + pad.left
-      : containerWidth / 2 - pad.right
-  }
-
-  return config.reverse === -1
-    ? containerHeight / 2 - pad.top
-    : -containerHeight / 2 + pad.bottom
-}
-
-function getPrimaryMarginStart(
-  margin: ResolvedSpacing,
-  config: DirectionConfig,
-): number {
-  if (config.isRow) {
-    return config.reverse === 1 ? margin.left : margin.right
-  }
-
-  return config.reverse === -1 ? margin.top : margin.bottom
-}
-
-function getPrimaryMarginEnd(
-  margin: ResolvedSpacing,
-  config: DirectionConfig,
-): number {
-  if (config.isRow) {
-    return config.reverse === 1 ? margin.right : margin.left
-  }
-
-  return config.reverse === -1 ? margin.bottom : margin.top
-}
+const WRAP_EPSILON = 1e-6
+const FLEX_EPSILON = 1e-9
 
 const SCRATCH_CHILD_MARGIN: MutableResolvedSpacing = {
   top: 0,
@@ -228,6 +93,32 @@ const SCRATCH_CONTAINER_PAD: MutableResolvedSpacing = {
 }
 
 const ACTIVE_CHILD_IDS = new Set<number>()
+const FLEX_LINE_POOL: FlexLine[] = []
+const RESOLVED_PRIMARY: number[] = []
+let frozenFlags = new Uint8Array(16)
+
+function ensureFrozenFlagsCapacity(size: number): void {
+  if (frozenFlags.length < size) {
+    frozenFlags = new Uint8Array(Math.max(size, frozenFlags.length * 2))
+  }
+}
+
+function getPooledFlexLine(index: number): FlexLine {
+  let line = FLEX_LINE_POOL[index]
+
+  if (!line) {
+    line = {
+      startIndex: 0,
+      endIndex: 0,
+      baseUsed: 0,
+      crossSize: 0,
+      hasFlex: false,
+    }
+    FLEX_LINE_POOL[index] = line
+  }
+
+  return line
+}
 
 export interface ClampDimensionParams {
   readonly value: number
@@ -293,6 +184,531 @@ export function getHighestChildSide(
   return max
 }
 
+interface JustificationMarginParams {
+  readonly justifyContent: JustifyContentValue
+  readonly index: number
+  readonly count: number
+  readonly remainingSpace: number
+  readonly reverse: 1 | -1
+}
+
+function computeJustificationMargin(
+  params: JustificationMarginParams,
+): number {
+  const { justifyContent, index, count, remainingSpace, reverse } = params
+
+  if (remainingSpace <= 0 || count <= 1) {
+    return 0
+  }
+
+  if (justifyContent === JustifyContent.SPACE_BETWEEN) {
+    return ((remainingSpace / (count - 1)) * reverse) * index
+  }
+
+  if (justifyContent === JustifyContent.SPACE_EVENLY) {
+    return ((remainingSpace / (count + 1)) * reverse) * (index + 1)
+  }
+
+  if (justifyContent === JustifyContent.SPACE_AROUND) {
+    const step = (remainingSpace / count) * reverse
+
+    return step / 2 + step * index
+  }
+
+  return 0
+}
+
+interface BandAlignParams {
+  readonly bandCenter: number
+  readonly bandSize: number
+  readonly childCrossSize: number
+  readonly childMargin: ResolvedSpacing
+  readonly isRow: boolean
+  readonly isStretched: boolean
+}
+
+type BandAlignStrategy = (params: BandAlignParams) => number
+
+function alignBandStart(params: BandAlignParams): number {
+  const { bandCenter, bandSize, childCrossSize, childMargin, isRow } = params
+
+  if (isRow) {
+    const topEdge = bandCenter + bandSize / 2
+
+    return topEdge - childCrossSize / 2 - childMargin.top
+  }
+
+  const leftEdge = bandCenter - bandSize / 2
+
+  return leftEdge + childCrossSize / 2 + childMargin.left
+}
+
+function alignBandCenter(params: BandAlignParams): number {
+  const { bandCenter, childMargin, isRow } = params
+
+  if (isRow) {
+    return bandCenter + (childMargin.bottom - childMargin.top) / 2
+  }
+
+  return bandCenter + (childMargin.left - childMargin.right) / 2
+}
+
+const ALIGN_STRATEGIES: Record<AlignItemsValue, BandAlignStrategy> = {
+  [AlignItems.CENTER]: alignBandCenter,
+  [AlignItems.STRETCH]: (params) => {
+    if (params.isStretched) {
+      return alignBandCenter(params)
+    }
+
+    return alignBandStart(params)
+  },
+  [AlignItems.START]: alignBandStart,
+  [AlignItems.END]: ({
+    bandCenter,
+    bandSize,
+    childCrossSize,
+    childMargin,
+    isRow,
+  }) => {
+    if (isRow) {
+      const bottomEdge = bandCenter - bandSize / 2
+
+      return bottomEdge + childCrossSize / 2 + childMargin.bottom
+    }
+
+    const rightEdge = bandCenter + bandSize / 2
+
+    return rightEdge - childCrossSize / 2 - childMargin.right
+  },
+}
+
+function getPrimaryStartPos(params: {
+  readonly containerWidth: number
+  readonly containerHeight: number
+  readonly pad: ResolvedSpacing
+  readonly config: DirectionConfig
+}): number {
+  const { containerWidth, containerHeight, pad, config } = params
+
+  if (config.isRow) {
+    return config.reverse === 1
+      ? -containerWidth / 2 + pad.left
+      : containerWidth / 2 - pad.right
+  }
+
+  return config.reverse === -1
+    ? containerHeight / 2 - pad.top
+    : -containerHeight / 2 + pad.bottom
+}
+
+function getPrimaryMarginStart(
+  margin: ResolvedSpacing,
+  config: DirectionConfig,
+): number {
+  if (config.isRow) {
+    return config.reverse === 1 ? margin.left : margin.right
+  }
+
+  return config.reverse === -1 ? margin.top : margin.bottom
+}
+
+function getPrimaryMarginEnd(
+  margin: ResolvedSpacing,
+  config: DirectionConfig,
+): number {
+  if (config.isRow) {
+    return config.reverse === 1 ? margin.right : margin.left
+  }
+
+  return config.reverse === -1 ? margin.bottom : margin.top
+}
+
+function partitionFlexLines(params: {
+  readonly children: readonly LayoutBoxInput[]
+  readonly maxPrimary: number
+  readonly gap: number
+  readonly isRow: boolean
+  readonly allowWrap: boolean
+}): number {
+  const { children, maxPrimary, gap, isRow, allowWrap } = params
+  const canWrap = allowWrap && Number.isFinite(maxPrimary)
+
+  let lineCount = 0
+  let currentLine: FlexLine | null = null
+
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i]
+    const margin = toResolvedSpacing(child.margin, SCRATCH_CHILD_MARGIN)
+    const primary = isRow ? child.width : child.height
+    const cross = isRow ? child.height : child.width
+    const outerPrimary =
+      primary
+      + (isRow ? margin.left + margin.right : margin.top + margin.bottom)
+    const outerCross =
+      cross + (isRow ? margin.top + margin.bottom : margin.left + margin.right)
+    const itemHasFlex = (child.flexGrow ?? 0) > 0 || (child.flexShrink ?? 0) > 0
+
+    if (!currentLine) {
+      currentLine = getPooledFlexLine(lineCount++)
+      currentLine.startIndex = i
+      currentLine.endIndex = i + 1
+      currentLine.baseUsed = outerPrimary
+      currentLine.crossSize = outerCross
+      currentLine.hasFlex = itemHasFlex
+      continue
+    }
+
+    const nextUsed = currentLine.baseUsed + gap + outerPrimary
+
+    if (canWrap && nextUsed > maxPrimary + WRAP_EPSILON) {
+      currentLine = getPooledFlexLine(lineCount++)
+      currentLine.startIndex = i
+      currentLine.endIndex = i + 1
+      currentLine.baseUsed = outerPrimary
+      currentLine.crossSize = outerCross
+      currentLine.hasFlex = itemHasFlex
+    } else {
+      currentLine.endIndex = i + 1
+      currentLine.baseUsed = nextUsed
+
+      if (outerCross > currentLine.crossSize) {
+        currentLine.crossSize = outerCross
+      }
+
+      if (itemHasFlex) {
+        currentLine.hasFlex = true
+      }
+    }
+  }
+
+  return lineCount
+}
+
+function resolveLinePrimarySizes(params: {
+  readonly children: readonly LayoutBoxInput[]
+  readonly line: FlexLine
+  readonly innerPrimary: number
+  readonly isRow: boolean
+}): number {
+  const { children, line, innerPrimary, isRow } = params
+  const start = line.startIndex
+  const end = line.endIndex
+  const count = end - start
+
+  for (let i = start; i < end; i++) {
+    const child = children[i]
+
+    RESOLVED_PRIMARY[i] = isRow ? child.width : child.height
+  }
+
+  if (!line.hasFlex || !Number.isFinite(innerPrimary)) {
+    return line.baseUsed
+  }
+
+  const initialFree = innerPrimary - line.baseUsed
+
+  if (Math.abs(initialFree) <= FLEX_EPSILON) {
+    return line.baseUsed
+  }
+
+  ensureFrozenFlagsCapacity(end)
+
+  const isGrowing = initialFree > 0
+
+  for (let i = start; i < end; i++) {
+    const child = children[i]
+    const factor = isGrowing
+      ? (child.flexGrow ?? 0)
+      : (child.flexShrink ?? 0)
+
+    frozenFlags[i] = factor > 0 ? 0 : 1
+  }
+
+  let remainingFree = initialFree
+
+  for (let iter = 0; iter < count; iter++) {
+    let totalWeight = 0
+
+    for (let i = start; i < end; i++) {
+      if (frozenFlags[i] !== 0) {
+        continue
+      }
+
+      const child = children[i]
+
+      if (isGrowing) {
+        totalWeight += child.flexGrow ?? 0
+      } else {
+        const base = RESOLVED_PRIMARY[i]
+        const weight = base > 0 ? base : 1
+
+        totalWeight += (child.flexShrink ?? 0) * weight
+      }
+    }
+
+    if (
+      totalWeight <= FLEX_EPSILON
+      || Math.abs(remainingFree) <= FLEX_EPSILON
+    ) {
+      break
+    }
+
+    let newlyFrozen = false
+    let clampedDelta = 0
+
+    for (let i = start; i < end; i++) {
+      if (frozenFlags[i] !== 0) {
+        continue
+      }
+
+      const child = children[i]
+      const base = RESOLVED_PRIMARY[i]
+      const weight = isGrowing
+        ? (child.flexGrow ?? 0)
+        : (child.flexShrink ?? 0) * (base > 0 ? base : 1)
+      const target = base + remainingFree * (weight / totalWeight)
+      const clamped = clampDimension({
+        value: target,
+        min: isRow ? child.minWidth : child.minHeight,
+        max: isRow ? child.maxWidth : child.maxHeight,
+      })
+
+      if (Math.abs(clamped - target) > FLEX_EPSILON) {
+        RESOLVED_PRIMARY[i] = clamped
+        frozenFlags[i] = 1
+        clampedDelta += clamped - base
+        newlyFrozen = true
+      }
+    }
+
+    if (newlyFrozen) {
+      remainingFree -= clampedDelta
+
+      if (
+        (isGrowing && remainingFree <= FLEX_EPSILON)
+        || (!isGrowing && remainingFree >= -FLEX_EPSILON)
+      ) {
+        break
+      }
+
+      continue
+    }
+
+    for (let i = start; i < end; i++) {
+      if (frozenFlags[i] !== 0) {
+        continue
+      }
+
+      const child = children[i]
+      const base = RESOLVED_PRIMARY[i]
+      const weight = isGrowing
+        ? (child.flexGrow ?? 0)
+        : (child.flexShrink ?? 0) * (base > 0 ? base : 1)
+
+      RESOLVED_PRIMARY[i] = Math.max(
+        0,
+        base + remainingFree * (weight / totalWeight),
+      )
+    }
+
+    remainingFree = 0
+    break
+  }
+
+  let deltaUsed = 0
+
+  for (let i = start; i < end; i++) {
+    const base = isRow ? children[i].width : children[i].height
+
+    deltaUsed += RESOLVED_PRIMARY[i] - base
+  }
+
+  return line.baseUsed + deltaUsed
+}
+
+function layoutFlexLine(params: {
+  readonly children: readonly LayoutBoxInput[]
+  readonly line: FlexLine
+  readonly positions: Map<number, BoxPosition>
+  readonly primaryStartPos: number
+  readonly innerPrimary: number
+  readonly bandCenter: number
+  readonly bandSize: number
+  readonly gap: number
+  readonly config: DirectionConfig
+  readonly justifyContent: JustifyContentValue
+  readonly alignItems: AlignItemsValue
+}): void {
+  const {
+    children,
+    line,
+    positions,
+    primaryStartPos,
+    innerPrimary,
+    bandCenter,
+    bandSize,
+    gap,
+    config,
+    justifyContent,
+    alignItems,
+  } = params
+  const start = line.startIndex
+  const end = line.endIndex
+  const count = end - start
+  const usedSpace = resolveLinePrimarySizes({
+    children,
+    line,
+    innerPrimary,
+    isRow: config.isRow,
+  })
+  const remainingSpace = innerPrimary - usedSpace
+  const shiftStrategy =
+    JUSTIFY_SHIFT_STRATEGIES[justifyContent]
+    ?? JUSTIFY_SHIFT_STRATEGIES[JustifyContent.START]
+  const justificationShift = shiftStrategy(remainingSpace) * config.reverse
+
+  let cursor = primaryStartPos
+
+  for (let i = start; i < end; i++) {
+    const child = children[i]
+    const localIndex = i - start
+    const childPrimary = RESOLVED_PRIMARY[i]
+    const resolvedMargin = toResolvedSpacing(
+      child.margin,
+      SCRATCH_CHILD_MARGIN,
+    )
+    const marginStart = getPrimaryMarginStart(resolvedMargin, config)
+    const marginEnd = getPrimaryMarginEnd(resolvedMargin, config)
+
+    if (localIndex > 0 && gap !== 0) {
+      cursor += gap * config.reverse
+    }
+
+    cursor += marginStart * config.reverse
+
+    let pos = positions.get(child.id)
+
+    if (!pos) {
+      pos = { x: 0, y: 0 }
+      positions.set(child.id, pos)
+    }
+
+    const justifyMargin = computeJustificationMargin({
+      justifyContent,
+      index: localIndex,
+      count,
+      remainingSpace,
+      reverse: config.reverse,
+    })
+
+    pos[config.primaryAxis] =
+      cursor
+      + (childPrimary / 2) * config.reverse
+      + justificationShift
+      + justifyMargin
+    cursor += config.reverse * (childPrimary + marginEnd)
+
+    const effectiveAlign: AlignItemsValue =
+      child.alignSelf && child.alignSelf !== AlignSelf.AUTO
+        ? child.alignSelf
+        : alignItems
+    const isStretchAlign = effectiveAlign === AlignItems.STRETCH
+
+    let effectiveWidth = config.isRow ? childPrimary : child.width
+    let effectiveHeight = config.isRow ? child.height : childPrimary
+    let isStretched = false
+
+    if (isStretchAlign) {
+      if (config.isRow && child.hasExplicitHeight === false) {
+        const stretched = Math.max(
+          0,
+          bandSize - resolvedMargin.top - resolvedMargin.bottom,
+        )
+
+        effectiveHeight = clampDimension({
+          value: stretched,
+          min: child.minHeight,
+          max: child.maxHeight,
+        })
+        isStretched = effectiveHeight >= stretched
+      } else if (!config.isRow && child.hasExplicitWidth === false) {
+        const stretched = Math.max(
+          0,
+          bandSize - resolvedMargin.left - resolvedMargin.right,
+        )
+
+        effectiveWidth = clampDimension({
+          value: stretched,
+          min: child.minWidth,
+          max: child.maxWidth,
+        })
+        isStretched = effectiveWidth >= stretched
+      }
+    }
+
+    const childCrossSize = config.isRow ? effectiveHeight : effectiveWidth
+    const alignStrategy =
+      ALIGN_STRATEGIES[effectiveAlign] ?? ALIGN_STRATEGIES[AlignItems.CENTER]
+
+    pos.width = effectiveWidth
+    pos.height = effectiveHeight
+    pos[config.secondaryAxis] = alignStrategy({
+      bandCenter,
+      bandSize,
+      childCrossSize,
+      childMargin: resolvedMargin,
+      isRow: config.isRow,
+      isStretched,
+    })
+  }
+}
+
+export interface MeasureWrappedParams {
+  readonly children: readonly LayoutBoxInput[]
+  readonly maxPrimary: number
+  readonly gap?: number
+  readonly isRow: boolean
+}
+
+export function measureWrappedBlockSize(params: MeasureWrappedParams): {
+  readonly primary: number
+  readonly cross: number
+} {
+  const { children, maxPrimary, gap = 0, isRow } = params
+
+  if (children.length === 0) {
+    return { primary: 0, cross: 0 }
+  }
+
+  const lineCount = partitionFlexLines({
+    children,
+    maxPrimary,
+    gap,
+    isRow,
+    allowWrap: true,
+  })
+
+  let maxLinePrimary = 0
+  let totalCross = 0
+
+  for (let l = 0; l < lineCount; l++) {
+    const line = FLEX_LINE_POOL[l]
+
+    if (line.baseUsed > maxLinePrimary) {
+      maxLinePrimary = line.baseUsed
+    }
+
+    totalCross += line.crossSize
+  }
+
+  totalCross += computeGapTotal(lineCount, gap)
+
+  return {
+    primary: maxLinePrimary,
+    cross: totalCross,
+  }
+}
+
 export function computeBlockChildrenLayout(
   params: BlockLayoutParams,
 ): Map<number, BoxPosition> {
@@ -304,6 +720,7 @@ export function computeBlockChildrenLayout(
     contentDirection,
     justifyContent,
     alignItems,
+    flexWrap = FlexWrap.NOWRAP,
     children,
     out,
   } = params
@@ -322,43 +739,83 @@ export function computeBlockChildrenLayout(
   const innerWidth = containerWidth - pad.left - pad.right
   const innerHeight = containerHeight - pad.top - pad.bottom
   const innerPrimary = config.isRow ? innerWidth : innerHeight
-  const isStretchMode = alignItems === AlignItems.STRETCH
-
-  let cursor = getPrimaryStartPos({
+  const innerCross = config.isRow ? innerHeight : innerWidth
+  const primaryStartPos = getPrimaryStartPos({
     containerWidth,
     containerHeight,
     pad,
     config,
   })
-  let usedChildrenSpace = 0
+  const allowWrap = flexWrap !== FlexWrap.NOWRAP
+  const lineCount = partitionFlexLines({
+    children,
+    maxPrimary: innerPrimary,
+    gap,
+    isRow: config.isRow,
+    allowWrap,
+  })
 
-  for (let i = 0; i < children.length; i++) {
-    const child = children[i]
-    const childPrimary = config.isRow ? child.width : child.height
-    const resolvedMargin = toResolvedSpacing(
-      child.margin,
-      SCRATCH_CHILD_MARGIN,
-    )
-    const marginStart = getPrimaryMarginStart(resolvedMargin, config)
-    const marginEnd = getPrimaryMarginEnd(resolvedMargin, config)
+  if (!allowWrap) {
+    const bandCenter = config.isRow
+      ? (pad.bottom - pad.top) / 2
+      : (pad.left - pad.right) / 2
 
-    usedChildrenSpace += childPrimary + marginStart + marginEnd
+    layoutFlexLine({
+      children,
+      line: FLEX_LINE_POOL[0],
+      positions,
+      primaryStartPos,
+      innerPrimary,
+      bandCenter,
+      bandSize: innerCross,
+      gap,
+      config,
+      justifyContent,
+      alignItems,
+    })
+  } else {
+    const isWrapReverse = flexWrap === FlexWrap.WRAP_REVERSE
+    const crossDir: 1 | -1 = config.isRow
+      ? (isWrapReverse ? 1 : -1)
+      : (isWrapReverse ? -1 : 1)
 
-    if (i > 0 && gap !== 0) {
-      cursor += gap * config.reverse
+    let crossCursor: number
+
+    if (config.isRow) {
+      crossCursor = isWrapReverse
+        ? -containerHeight / 2 + pad.bottom
+        : containerHeight / 2 - pad.top
+    } else {
+      crossCursor = isWrapReverse
+        ? containerWidth / 2 - pad.right
+        : -containerWidth / 2 + pad.left
     }
 
-    cursor += marginStart * config.reverse
+    for (let l = 0; l < lineCount; l++) {
+      const line = FLEX_LINE_POOL[l]
 
-    let pos = positions.get(child.id)
+      if (l > 0 && gap !== 0) {
+        crossCursor += gap * crossDir
+      }
 
-    if (!pos) {
-      pos = { x: 0, y: 0 }
-      positions.set(child.id, pos)
+      const bandCenter = crossCursor + (line.crossSize / 2) * crossDir
+
+      layoutFlexLine({
+        children,
+        line,
+        positions,
+        primaryStartPos,
+        innerPrimary,
+        bandCenter,
+        bandSize: line.crossSize,
+        gap,
+        config,
+        justifyContent,
+        alignItems,
+      })
+
+      crossCursor += line.crossSize * crossDir
     }
-
-    pos[config.primaryAxis] = cursor + (childPrimary / 2) * config.reverse
-    cursor += config.reverse * (childPrimary + marginEnd)
   }
 
   if (positions.size > children.length) {
@@ -375,78 +832,6 @@ export function computeBlockChildrenLayout(
     }
 
     ACTIVE_CHILD_IDS.clear()
-  }
-
-  const usedSpace = usedChildrenSpace + computeGapTotal(children.length, gap)
-  const remainingSpace = innerPrimary - usedSpace
-  const shiftStrategy =
-    JUSTIFY_SHIFT_STRATEGIES[justifyContent]
-    ?? JUSTIFY_SHIFT_STRATEGIES[JustifyContent.START]
-  const justificationShift = shiftStrategy(remainingSpace) * config.reverse
-  const alignStrategy =
-    ALIGN_STRATEGIES[alignItems] ?? ALIGN_STRATEGIES[AlignItems.CENTER]
-
-  for (let i = 0; i < children.length; i++) {
-    const child = children[i]
-    const pos = positions.get(child.id)!
-    const resolvedMargin = toResolvedSpacing(
-      child.margin,
-      SCRATCH_CHILD_MARGIN,
-    )
-    const justifyMargin = computeJustificationMargin({
-      justifyContent,
-      index: i,
-      count: children.length,
-      remainingSpace,
-      reverse: config.reverse,
-    })
-
-    let effectiveWidth = child.width
-    let effectiveHeight = child.height
-    let isStretched = false
-
-    if (isStretchMode) {
-      if (config.isRow && child.hasExplicitHeight === false) {
-        const stretched = Math.max(
-          0,
-          innerHeight - resolvedMargin.top - resolvedMargin.bottom,
-        )
-
-        effectiveHeight = clampDimension({
-          value: stretched,
-          min: child.minHeight,
-          max: child.maxHeight,
-        })
-        isStretched = effectiveHeight >= stretched
-      } else if (!config.isRow && child.hasExplicitWidth === false) {
-        const stretched = Math.max(
-          0,
-          innerWidth - resolvedMargin.left - resolvedMargin.right,
-        )
-
-        effectiveWidth = clampDimension({
-          value: stretched,
-          min: child.minWidth,
-          max: child.maxWidth,
-        })
-        isStretched = effectiveWidth >= stretched
-      }
-    }
-
-    const childCrossSize = config.isRow ? effectiveHeight : effectiveWidth
-
-    pos.width = effectiveWidth
-    pos.height = effectiveHeight
-    pos[config.primaryAxis] += justificationShift + justifyMargin
-    pos[config.secondaryAxis] = alignStrategy({
-      containerWidth,
-      containerHeight,
-      pad,
-      childCrossSize,
-      childMargin: resolvedMargin,
-      isRow: config.isRow,
-      isStretched,
-    })
   }
 
   return positions

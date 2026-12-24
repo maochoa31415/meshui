@@ -82,14 +82,20 @@ import type {
 } from './keyboard/types'
 import {
   AlignItems,
+  AlignSelf,
   ContentDirection,
+  FlexWrap,
   JustifyContent,
   TextAlign,
+  VerticalAlign,
   Whitespace,
   type AlignItemsValue,
+  type AlignSelfValue,
   type ContentDirectionValue,
+  type FlexWrapValue,
   type JustifyContentValue,
   type TextAlignValue,
+  type VerticalAlignValue,
   type WhitespaceValue,
 } from './layout/constants'
 import { resolveSpacing } from './layout/spacing'
@@ -174,10 +180,13 @@ const ThreeVRUI = {
   FontLibrary,
   update,
   TextAlign,
+  VerticalAlign,
   Whitespace,
   JustifyContent,
   AlignItems,
+  AlignSelf,
   ContentDirection,
+  FlexWrap,
   DirtyFlag,
   Easings,
   GazePointer,
@@ -197,6 +206,7 @@ const ThreeMeshUI = ThreeVRUI
 
 export {
   AlignItems,
+  AlignSelf,
   BackgroundSize,
   BestFit,
   Block,
@@ -207,6 +217,7 @@ export {
   DirtyFlag,
   disposeSharedFrameGeometry,
   Easings,
+  FlexWrap,
   FontKerning,
   FontLibrary,
   FontRegistry,
@@ -239,12 +250,14 @@ export {
   UINode,
   update,
   UpdateScheduler,
+  VerticalAlign,
   Whitespace,
 }
 
 export type {
   AddFontParams,
   AlignItemsValue,
+  AlignSelfValue,
   BackgroundGradient,
   BackgroundSizeValue,
   BestFitValue,
@@ -256,6 +269,7 @@ export type {
   ContentDirectionValue,
   Disposable,
   EasingFunction,
+  FlexWrapValue,
   FontAsset,
   FontCharMetrics,
   FontCommon,
@@ -299,6 +313,7 @@ export type {
   TransitionConfig,
   UINodeOptions,
   UpdateTextMeshParams,
+  VerticalAlignValue,
   WhitespaceValue,
 }
 

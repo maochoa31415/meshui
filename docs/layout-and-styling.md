@@ -29,7 +29,10 @@ const toolbar = new Block({
 | `contentDirection` | `'column'`, `'column-reverse'`, `'row'`, `'row-reverse'` | `'column'` |
 | `justifyContent` | `'start'`, `'center'`, `'end'`, `'space-between'`, `'space-around'`, `'space-evenly'` | `'start'` |
 | `alignItems` | `'start'`, `'center'`, `'end'`, `'stretch'` | `'center'` |
-| `gap` | `number` (world units between consecutive child boxes) | `0` |
+| `alignSelf` | `'auto'`, `'start'`, `'center'`, `'end'`, `'stretch'` (per-child override) | `'auto'` |
+| `flexWrap` | `'nowrap'`, `'wrap'`, `'wrap-reverse'` | `'nowrap'` |
+| `flexGrow` / `flexShrink` | `number >= 0` (main-axis growth / compression weights; respect `min`/`max`) | `0` / `0` |
+| `gap` | `number` (world units between consecutive child boxes and wrapped flex lines) | `0` |
 | `width` / `height` | `number \| undefined` (auto-sizes from child boxes and inline content when omitted) | `undefined` |
 | `minWidth` / `maxWidth` | `number \| undefined` (border-box width bounds; `minWidth` wins over `maxWidth`) | `undefined` |
 | `minHeight` / `maxHeight` | `number \| undefined` (border-box height bounds; `minHeight` wins over `maxHeight`) | `undefined` |
@@ -61,7 +64,7 @@ Inline children (`Text` and `InlineBlock`) flow horizontally inside their parent
 
 ### Mixing `Text` and `InlineBlock`
 
-`InlineBlock` renders like a `Block` (supports `width`, `height`, `backgroundTexture`, `backgroundColor`, `borderRadius`, etc.) while participating in the inline text flow — ideal for inline icons, emojis, and status badges:
+`InlineBlock` renders like a `Block` (supports `width`, `height`, `margin`, `verticalAlign` (`'top' | 'middle' | 'bottom' | 'baseline'`), `backgroundTexture`, `backgroundColor`, `borderRadius`, etc.) while participating in the inline text flow — ideal for inline icons, emojis, and status badges:
 
 ```typescript
 import { Block, InlineBlock, Text } from 'three-vr-ui'
