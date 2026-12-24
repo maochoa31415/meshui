@@ -13,11 +13,17 @@ export declare class Text extends UINode {
     fitFontSize: number | undefined;
     textContent: Mesh | null;
     private activeTextType;
+    private uploadedInlinesRef;
+    private uploadedFontRef;
+    private uploadedGlyphSnapshot;
+    private uploadedGlyphCount;
     constructor(options?: TextOptions);
     parseParams(): void;
     updateLayout(): void;
     updateInner(): void;
     calculateInlines(fontSize: number): void;
     dispose(): void;
+    private hasGlyphLayoutChanged;
+    private recordUploadedGlyphSnapshot;
     private disposeTextMesh;
 }

@@ -13,6 +13,7 @@ export declare class Keyboard extends UINode {
     setNextCharset(): void;
     toggleCase(): void;
     parseParams(): void;
+    measureLayout(): void;
     updateLayout(): void;
     updateInner(): void;
     private buildPanel;

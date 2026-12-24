@@ -156,4 +156,5 @@ scene.add(keyboard)
 | Writing manual `THREE.Raycaster` / DOM listeners | Use `InteractionManager` (and `GazePointer` for gaze/dwell) |
 | Importing `Keyboard` from the main entry when optimizing bundle | Import `Keyboard` from `three-vr-ui/keyboard` |
 | Forgetting cleanup on unmount/scene teardown | Call `.dispose()` on nodes, `InteractionManager`, and `GazePointer` |
+| Wrapping every `Text` in a fixed-size `Block` | Omit `width`/`height` for hug-content auto-sizing, use `minWidth`/`maxWidth`/`minHeight`/`maxHeight` for tooltips, `flexGrow`/`flexShrink`/`alignSelf`/`flexWrap` for adaptive grids, `verticalAlign`+`margin` on `InlineBlock`, and mix `Text` + `Block` directly |
 | Mixing legacy `three-mesh-ui` `6.x` APIs | Follow `three-vr-ui` types in `build/types/three-vr-ui.d.ts` |

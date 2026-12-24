@@ -29,6 +29,34 @@ export const AlignItems = {
 
 export type AlignItemsValue = (typeof AlignItems)[keyof typeof AlignItems]
 
+export const AlignSelf = {
+  AUTO: 'auto',
+  START: 'start',
+  CENTER: 'center',
+  END: 'end',
+  STRETCH: 'stretch',
+} as const
+
+export type AlignSelfValue = (typeof AlignSelf)[keyof typeof AlignSelf]
+
+export const FlexWrap = {
+  NOWRAP: 'nowrap',
+  WRAP: 'wrap',
+  WRAP_REVERSE: 'wrap-reverse',
+} as const
+
+export type FlexWrapValue = (typeof FlexWrap)[keyof typeof FlexWrap]
+
+export const VerticalAlign = {
+  TOP: 'top',
+  MIDDLE: 'middle',
+  BOTTOM: 'bottom',
+  BASELINE: 'baseline',
+} as const
+
+export type VerticalAlignValue =
+  (typeof VerticalAlign)[keyof typeof VerticalAlign]
+
 export const TextAlign = {
   LEFT: 'left',
   RIGHT: 'right',
@@ -66,6 +94,8 @@ export const WHITE_CHARS: Readonly<Record<string, number>> = {
 }
 
 export const BEST_FIT_HEIGHT_TOLERANCE = 0.075
+export const BEST_FIT_RELATIVE_TOLERANCE = 0.02
+export const BEST_FIT_MIN_TOLERANCE = 1e-4
 export const BEST_FIT_MAX_ITERATIONS = 10
 export const BEST_FIT_EPSILON = 5e-10
 export const BEST_FIT_INITIAL_MULTIPLIER = 1

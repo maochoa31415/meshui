@@ -28,6 +28,7 @@
     "src/**/*.ts",
     "src/**/*.d.ts",
     "config/**/*.ts",
+    "examples/**/*.ts",
     "tests/**/*.ts",
     "vite.config.ts"
   ],

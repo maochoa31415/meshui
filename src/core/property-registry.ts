@@ -1,9 +1,12 @@
 import { Color } from 'three'
 import {
   AlignItems,
+  AlignSelf,
   ContentDirection,
+  FlexWrap,
   JustifyContent,
   TextAlign,
+  VerticalAlign,
   Whitespace,
 } from '../layout/constants'
 import {
@@ -40,6 +43,7 @@ export interface PropertyDescriptor<K extends keyof StyleProperties> {
   readonly parseOnBlockBestFit?: boolean
   readonly parseOnInlineBlock?: boolean
   readonly propagateLayoutToRoot?: boolean
+  readonly affectsOuterBox?: boolean
 }
 
 export type PropertyRegistryMap = {
@@ -58,6 +62,7 @@ export const PROPERTY_REGISTRY: PropertyRegistryMap = {
     parseOnInlineBlock: true,
     parseOnBlockBestFit: true,
     propagateLayoutToRoot: true,
+    affectsOuterBox: true,
   },
   height: {
     defaultValue: () => undefined,
@@ -66,6 +71,43 @@ export const PROPERTY_REGISTRY: PropertyRegistryMap = {
     parseOnInlineBlock: true,
     parseOnBlockBestFit: true,
     propagateLayoutToRoot: true,
+    affectsOuterBox: true,
+  },
+  minWidth: {
+    defaultValue: () => undefined,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Layout,
+    parseOnInlineBlock: true,
+    parseOnBlockBestFit: true,
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true,
+  },
+  maxWidth: {
+    defaultValue: () => undefined,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Layout,
+    parseOnInlineBlock: true,
+    parseOnBlockBestFit: true,
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true,
+  },
+  minHeight: {
+    defaultValue: () => undefined,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Layout,
+    parseOnInlineBlock: true,
+    parseOnBlockBestFit: true,
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true,
+  },
+  maxHeight: {
+    defaultValue: () => undefined,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Layout,
+    parseOnInlineBlock: true,
+    parseOnBlockBestFit: true,
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true,
   },
   padding: {
     defaultValue: () => DEFAULT_PADDING,
@@ -79,7 +121,9 @@ export const PROPERTY_REGISTRY: PropertyRegistryMap = {
     defaultValue: () => DEFAULT_MARGIN,
     inheritable: false,
     dirtyFlags: DirtyFlag.Layout,
+    parseOnInlineBlock: true,
     propagateLayoutToRoot: true,
+    affectsOuterBox: true,
   },
   gap: {
     defaultValue: () => DEFAULT_GAP,
@@ -185,11 +229,46 @@ export const PROPERTY_REGISTRY: PropertyRegistryMap = {
     dirtyFlags: DirtyFlag.Layout,
     propagateLayoutToRoot: true,
   },
+  alignSelf: {
+    defaultValue: () => AlignSelf.AUTO,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Layout,
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true,
+  },
   contentDirection: {
     defaultValue: () => ContentDirection.COLUMN,
     inheritable: false,
     dirtyFlags: DirtyFlag.Layout,
     propagateLayoutToRoot: true,
+  },
+  flexWrap: {
+    defaultValue: () => FlexWrap.NOWRAP,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Layout,
+    propagateLayoutToRoot: true,
+  },
+  flexGrow: {
+    defaultValue: () => 0,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Layout,
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true,
+  },
+  flexShrink: {
+    defaultValue: () => 0,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Layout,
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true,
+  },
+  verticalAlign: {
+    defaultValue: () => VerticalAlign.TOP,
+    inheritable: false,
+    dirtyFlags: DirtyFlag.Layout,
+    parseOnInlineBlock: true,
+    propagateLayoutToRoot: true,
+    affectsOuterBox: true,
   },
   backgroundColor: {
     defaultValue: () => DEFAULT_BG_COLOR,

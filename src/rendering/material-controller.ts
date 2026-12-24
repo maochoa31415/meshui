@@ -236,12 +236,14 @@ export class MaterialController implements Disposable {
   }
 
   setClippingPlanes(planes: Plane[]): void {
+    const activePlanes = planes.length > 0 ? planes : null
+
     if (this.textMaterial) {
-      this.textMaterial.clippingPlanes = planes
+      this.textMaterial.clippingPlanes = activePlanes
     }
 
     if (this.backgroundMaterial) {
-      this.backgroundMaterial.clippingPlanes = planes
+      this.backgroundMaterial.clippingPlanes = activePlanes
     }
   }
 

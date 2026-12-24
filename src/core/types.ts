@@ -1,9 +1,12 @@
 import type { Color, Side, Texture } from 'three'
 import type {
   AlignItemsValue,
+  AlignSelfValue,
   ContentDirectionValue,
+  FlexWrapValue,
   JustifyContentValue,
   TextAlignValue,
+  VerticalAlignValue,
   WhitespaceValue,
 } from '../layout/constants'
 import type {
@@ -102,6 +105,10 @@ export interface FontAsset {
 export interface StyleProperties {
   width: number | undefined
   height: number | undefined
+  minWidth: number | undefined
+  maxWidth: number | undefined
+  minHeight: number | undefined
+  maxHeight: number | undefined
   padding: SpacingValue
   margin: SpacingValue
   gap: number
@@ -121,7 +128,12 @@ export interface StyleProperties {
   textType: string
   justifyContent: JustifyContentValue
   alignItems: AlignItemsValue
+  alignSelf: AlignSelfValue
   contentDirection: ContentDirectionValue
+  flexWrap: FlexWrapValue
+  flexGrow: number
+  flexShrink: number
+  verticalAlign: VerticalAlignValue
   backgroundColor: Color
   backgroundOpacity: number
   backgroundTexture: Texture | null
@@ -162,6 +174,7 @@ export interface UpdatableNode {
   readonly parentUI: UpdatableNode | null
   readonly childrenUIs: readonly UpdatableNode[]
   parseParams(): void
+  measureLayout?(): void
   updateLayout(): void
   updateInner(): void
   onAfterUpdate(): void

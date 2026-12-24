@@ -21,6 +21,27 @@ export declare const AlignItems: {
     readonly STRETCH: "stretch";
 };
 export type AlignItemsValue = (typeof AlignItems)[keyof typeof AlignItems];
+export declare const AlignSelf: {
+    readonly AUTO: "auto";
+    readonly START: "start";
+    readonly CENTER: "center";
+    readonly END: "end";
+    readonly STRETCH: "stretch";
+};
+export type AlignSelfValue = (typeof AlignSelf)[keyof typeof AlignSelf];
+export declare const FlexWrap: {
+    readonly NOWRAP: "nowrap";
+    readonly WRAP: "wrap";
+    readonly WRAP_REVERSE: "wrap-reverse";
+};
+export type FlexWrapValue = (typeof FlexWrap)[keyof typeof FlexWrap];
+export declare const VerticalAlign: {
+    readonly TOP: "top";
+    readonly MIDDLE: "middle";
+    readonly BOTTOM: "bottom";
+    readonly BASELINE: "baseline";
+};
+export type VerticalAlignValue = (typeof VerticalAlign)[keyof typeof VerticalAlign];
 export declare const TextAlign: {
     readonly LEFT: "left";
     readonly RIGHT: "right";
@@ -46,6 +67,8 @@ export declare const LineBreakKind: {
 export type LineBreakKindValue = (typeof LineBreakKind)[keyof typeof LineBreakKind] | null;
 export declare const WHITE_CHARS: Readonly<Record<string, number>>;
 export declare const BEST_FIT_HEIGHT_TOLERANCE = 0.075;
+export declare const BEST_FIT_RELATIVE_TOLERANCE = 0.02;
+export declare const BEST_FIT_MIN_TOLERANCE = 0.0001;
 export declare const BEST_FIT_MAX_ITERATIONS = 10;
 export declare const BEST_FIT_EPSILON = 5e-10;
 export declare const BEST_FIT_INITIAL_MULTIPLIER = 1;

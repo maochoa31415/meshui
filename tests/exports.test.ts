@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import ThreeMeshUI, {
   AlignItems,
+  AlignSelf,
   Block,
   ContentDirection,
+  FlexWrap,
   FontLibrary,
   InlineBlock,
   JustifyContent,
   Keyboard,
   Text,
   TextAlign,
+  VerticalAlign,
   Whitespace,
   update,
 } from 'three-mesh-ui'
@@ -69,6 +72,9 @@ describe('three-vr-ui and three-mesh-ui public exports', () => {
     expect(ThreeMeshUI.Whitespace).toBe(Whitespace)
     expect(ThreeMeshUI.JustifyContent).toBe(JustifyContent)
     expect(ThreeMeshUI.AlignItems).toBe(AlignItems)
+    expect(ThreeMeshUI.AlignSelf).toBe(AlignSelf)
+    expect(ThreeMeshUI.FlexWrap).toBe(FlexWrap)
+    expect(ThreeMeshUI.VerticalAlign).toBe(VerticalAlign)
     expect(ThreeMeshUI.ContentDirection).toBe(ContentDirection)
   })
 
@@ -80,6 +86,15 @@ describe('three-vr-ui and three-mesh-ui public exports', () => {
     expect(JustifyContent.END).toBe('end')
     expect(JustifyContent.SPACE_BETWEEN).toBe('space-between')
     expect(AlignItems.CENTER).toBe('center')
+    expect(AlignSelf.AUTO).toBe('auto')
+    expect(AlignSelf.STRETCH).toBe('stretch')
+    expect(FlexWrap.NOWRAP).toBe('nowrap')
+    expect(FlexWrap.WRAP).toBe('wrap')
+    expect(FlexWrap.WRAP_REVERSE).toBe('wrap-reverse')
+    expect(VerticalAlign.TOP).toBe('top')
+    expect(VerticalAlign.MIDDLE).toBe('middle')
+    expect(VerticalAlign.BOTTOM).toBe('bottom')
+    expect(VerticalAlign.BASELINE).toBe('baseline')
     expect(TextAlign.LEFT).toBe('left')
     expect(Whitespace.PRE_LINE).toBe('pre-line')
   })

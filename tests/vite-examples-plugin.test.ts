@@ -11,11 +11,11 @@ import {
 const repoRoot = path.resolve(import.meta.dirname, '..')
 
 describe('Vite examples pages catalog and plugin', () => {
-  it('references existing example entrypoints on disk for all 25 demos', () => {
-    expect(EXAMPLES_PAGES.length).toBe(25)
+  it('references existing example entrypoints on disk for all 26 demos', () => {
+    expect(EXAMPLES_PAGES.length).toBe(26)
 
     for (const [id, title] of EXAMPLES_PAGES) {
-      const scriptPath = path.resolve(repoRoot, 'examples', `${id}.js`)
+      const scriptPath = path.resolve(repoRoot, 'examples', `${id}.ts`)
 
       expect(title.length).toBeGreaterThan(0)
       expect(fs.existsSync(scriptPath)).toBe(true)
@@ -38,7 +38,7 @@ describe('Vite examples pages catalog and plugin', () => {
 
     expect(pageHtml).toContain('<title>basic_setup</title>')
     expect(pageHtml).toContain(
-      '<script type="module" src="/examples/basic_setup.js"></script>',
+      '<script type="module" src="/examples/basic_setup.ts"></script>',
     )
   })
 
@@ -68,7 +68,7 @@ describe('Vite examples pages catalog and plugin', () => {
 
     expect(indexSource).toContain('<li title="basic_setup">basic setup</li>')
     expect(basicSource).toContain(
-      '<script type="module" src="/examples/basic_setup.js"></script>',
+      '<script type="module" src="/examples/basic_setup.ts"></script>',
     )
   })
 })

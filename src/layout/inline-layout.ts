@@ -1,14 +1,16 @@
 import { BestFit } from '../core/constants'
 import type { BestFitValue } from '../core/types'
 import {
-  BEST_FIT_EPSILON,
-  BEST_FIT_HEIGHT_TOLERANCE,
   BEST_FIT_INITIAL_MULTIPLIER,
   BEST_FIT_MAX_INITIAL_MULTIPLIER,
   BEST_FIT_MAX_ITERATIONS,
   BEST_FIT_MIN_SHRINK_MULTIPLIER,
+  BEST_FIT_MIN_TOLERANCE,
+  BEST_FIT_RELATIVE_TOLERANCE,
   JustifyContent,
+  VerticalAlign,
   type JustifyContentValue,
+  type VerticalAlignValue,
   type WhitespaceValue,
 } from './constants'
 import { applyTextAlign } from './text-align'
@@ -44,6 +46,29 @@ function createLinesResult(interLine: number): InlineLinesResult {
   return lines
 }
 
+interface VerticalAlignParams {
+  readonly lineOffsetY: number
+  readonly lineHeight: number
+  readonly lineBase: number
+  readonly itemHeight: number
+}
+
+type VerticalAlignStrategy = (params: VerticalAlignParams) => number
+
+const VERTICAL_ALIGN_STRATEGIES: Record<
+  VerticalAlignValue,
+  VerticalAlignStrategy
+> = {
+  [VerticalAlign.TOP]: ({ lineOffsetY, itemHeight }) =>
+    lineOffsetY - itemHeight,
+  [VerticalAlign.MIDDLE]: ({ lineOffsetY, lineHeight, itemHeight }) =>
+    lineOffsetY - (lineHeight + itemHeight) / 2,
+  [VerticalAlign.BOTTOM]: ({ lineOffsetY, lineHeight }) =>
+    lineOffsetY - lineHeight,
+  [VerticalAlign.BASELINE]: ({ lineOffsetY, lineBase }) =>
+    lineOffsetY - lineBase,
+}
+
 function computeLineWidth(line: readonly InlineGlyph[]): number {
   const firstInline = line[0]
   const lastInline = line[line.length - 1]
@@ -65,8 +90,13 @@ export function computeInlineLines(
   const lines = createLinesResult(interLine)
 
   let lastInlineOffset = 0
+  let prevInline: InlineGlyph | undefined
+  let prevBreakOn = ''
+  let prevIsInlineBlock = false
 
-  for (const child of children) {
+  for (let childIndex = 0; childIndex < children.length; childIndex++) {
+    const child = children[childIndex]
+
     if (!child.inlines) {
       continue
     }
@@ -81,13 +111,14 @@ export function computeInlineLines(
       const xoffset = inline.xoffset ?? 0
       const xadvance = inline.xadvance ?? inline.width
       const mustBreak = shouldBreak({
-        inlines: child.inlines,
-        index: i,
+        children,
+        childIndex,
+        glyphIndex: i,
         lastInlineOffset,
-        whiteSpace: child.whiteSpace,
-        letterSpacing,
-        breakOn: child.breakOn,
         innerWidth,
+        prevInline,
+        prevBreakOn,
+        prevIsInlineBlock,
       })
 
       if (mustBreak) {
@@ -102,6 +133,10 @@ export function computeInlineLines(
         inline.offsetX = lastInlineOffset + xoffset + kerning
         lastInlineOffset = lastInlineOffset + xadvance + kerning + letterSpacing
       }
+
+      prevInline = inline
+      prevBreakOn = child.breakOn
+      prevIsInlineBlock = child.isInlineBlock
     }
   }
 
@@ -145,6 +180,20 @@ export function computeInlineLines(
       }
 
       for (const inline of line) {
+        if (inline.verticalAlign !== undefined) {
+          const alignStrategy =
+            VERTICAL_ALIGN_STRATEGIES[inline.verticalAlign]
+            ?? VERTICAL_ALIGN_STRATEGIES[VerticalAlign.TOP]
+
+          inline.offsetY = alignStrategy({
+            lineOffsetY,
+            lineHeight: line.lineHeight,
+            lineBase: line.lineBase,
+            itemHeight: inline.height,
+          })
+          continue
+        }
+
         inline.offsetY = lineOffsetY - inline.height - inline.anchor
 
         if (
@@ -227,65 +276,119 @@ export function computeInlinesLayout(
   return lines
 }
 
+export interface MeasuredInlineBox {
+  readonly width: number
+  readonly height: number
+}
+
 export interface BestFitParams {
   readonly mode: BestFitValue
+  readonly innerWidth: number
   readonly innerHeight: number
   readonly initialMultiplier: number
-  readonly measureHeight: (multiplier: number) => number
+  readonly measureSize: (multiplier: number) => MeasuredInlineBox
   readonly resetToBaseSize: () => void
 }
 
 export function computeBestFit(params: BestFitParams): void {
   const {
     mode,
+    innerWidth,
     innerHeight,
     initialMultiplier,
-    measureHeight,
+    measureSize,
     resetToBaseSize,
   } = params
 
-  if (mode === BestFit.NONE) {
+  if (mode === BestFit.NONE || innerWidth <= 0 || innerHeight <= 0) {
     return
   }
 
   const canGrow = mode === BestFit.GROW || mode === BestFit.AUTO
   const canShrink = mode === BestFit.SHRINK || mode === BestFit.AUTO
+  const heightTol = Math.max(
+    BEST_FIT_MIN_TOLERANCE,
+    innerHeight * BEST_FIT_RELATIVE_TOLERANCE,
+  )
+
   let minMultiplier = canShrink
     ? BEST_FIT_MIN_SHRINK_MULTIPLIER
     : BEST_FIT_INITIAL_MULTIPLIER
   let maxMultiplier = canGrow
-    ? BEST_FIT_MAX_INITIAL_MULTIPLIER
+    ? Math.max(BEST_FIT_MAX_INITIAL_MULTIPLIER, initialMultiplier)
     : BEST_FIT_INITIAL_MULTIPLIER
-  let multiplier = initialMultiplier
+  let multiplier = canGrow
+    ? Math.max(initialMultiplier, minMultiplier)
+    : Math.min(Math.max(initialMultiplier, minMultiplier), maxMultiplier)
+  let hasUpperBound = !canGrow
+  let bestValidMultiplier: number | null = null
+  let lastAppliedMultiplier = multiplier
+  let wasReset = false
   let iterations = 1
 
   do {
-    const textHeight = measureHeight(multiplier)
+    const measured = measureSize(multiplier)
 
-    if (textHeight > innerHeight) {
+    if (measured.width <= 0 && measured.height <= 0) {
+      resetToBaseSize()
+      wasReset = true
+      break
+    }
+
+    const fits =
+      measured.height <= innerHeight && measured.width <= innerWidth
+
+    lastAppliedMultiplier = multiplier
+
+    if (!fits) {
       if (!canShrink && multiplier <= minMultiplier) {
         resetToBaseSize()
+        wasReset = true
         break
       }
 
+      hasUpperBound = true
       maxMultiplier = multiplier
-      multiplier -= (maxMultiplier - minMultiplier) / 2
+      multiplier = (minMultiplier + maxMultiplier) / 2
     } else {
+      bestValidMultiplier = multiplier
+
       if (!canGrow && multiplier >= maxMultiplier) {
         resetToBaseSize()
+        wasReset = true
         break
       }
 
-      if (Math.abs(innerHeight - textHeight) < BEST_FIT_HEIGHT_TOLERANCE) {
-        break
-      }
+      const closeToHeight = innerHeight - measured.height <= heightTol
+      const multiplierTol = Math.max(
+        BEST_FIT_MIN_TOLERANCE,
+        multiplier * BEST_FIT_RELATIVE_TOLERANCE,
+      )
+      const intervalConverged =
+        hasUpperBound && maxMultiplier - minMultiplier <= multiplierTol
 
-      if (canGrow && Math.abs(multiplier - maxMultiplier) < BEST_FIT_EPSILON) {
-        maxMultiplier *= 2
+      if (closeToHeight || intervalConverged) {
+        break
       }
 
       minMultiplier = multiplier
-      multiplier += (maxMultiplier - minMultiplier) / 2
+
+      if (!hasUpperBound) {
+        maxMultiplier = Math.max(maxMultiplier, multiplier * 2)
+        multiplier = maxMultiplier
+      } else {
+        multiplier = (minMultiplier + maxMultiplier) / 2
+      }
     }
   } while (++iterations <= BEST_FIT_MAX_ITERATIONS)
+
+  if (!wasReset) {
+    if (bestValidMultiplier !== null) {
+      if (lastAppliedMultiplier !== bestValidMultiplier) {
+        measureSize(bestValidMultiplier)
+      }
+    } else if (!canShrink) {
+      resetToBaseSize()
+    }
+  }
 }

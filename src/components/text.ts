@@ -1,5 +1,6 @@
 import type { Mesh } from 'three'
-import { FontKerning } from '../core/constants'
+import { BestFit, FontKerning } from '../core/constants'
+import type { FontAsset } from '../core/types'
 import { LineBreakKind, Whitespace } from '../layout/constants'
 import type { InlineGlyph } from '../layout/types'
 import {
@@ -13,6 +14,9 @@ export interface TextOptions extends UINodeOptions {
   readonly content?: string
 }
 
+const WHITESPACE_CHAR_REGEX = /\s/
+const SNAPSHOT_STRIDE = 4
+
 export class Text extends UINode {
   override readonly isText = true
   override readonly isInline = true
@@ -22,6 +26,10 @@ export class Text extends UINode {
   fitFontSize: number | undefined = undefined
   textContent: Mesh | null = null
   private activeTextType: string | null = null
+  private uploadedInlinesRef: InlineGlyph[] | null = null
+  private uploadedFontRef: FontAsset | null = null
+  private uploadedGlyphSnapshot = new Float64Array(0)
+  private uploadedGlyphCount = 0
 
   constructor(options?: TextOptions) {
     super(options)
@@ -30,6 +38,10 @@ export class Text extends UINode {
   }
 
   parseParams(): void {
+    if (!this.parentUI || this.parentUI.getBestFit() === BestFit.NONE) {
+      this.fitFontSize = undefined
+    }
+
     this.calculateInlines(this.fitFontSize ?? this.getFontSize())
   }
 
@@ -39,37 +51,47 @@ export class Text extends UINode {
     const renderer = this.context.textRenderers.get(textType)
 
     if (this.inlines && font && renderer) {
-      const canReuse =
-        this.textContent !== null
-        && this.activeTextType === textType
-        && typeof renderer.updateMesh === 'function'
+      const needsMeshUpdate = this.hasGlyphLayoutChanged({
+        inlines: this.inlines,
+        font,
+        textType,
+      })
 
-      let reused = false
+      if (needsMeshUpdate) {
+        const canReuse =
+          this.textContent !== null
+          && this.activeTextType === textType
+          && typeof renderer.updateMesh === 'function'
 
-      if (canReuse && this.textContent && renderer.updateMesh) {
-        reused = renderer.updateMesh({
-          mesh: this.textContent,
-          inlines: this.inlines,
-          font,
-        })
-      }
+        let reused = false
 
-      if (!reused) {
-        this.disposeTextMesh()
-
-        const mesh = renderer.buildMesh({
-          inlines: this.inlines,
-          font,
-          material: this.materials.getTextMaterial(),
-        })
-
-        mesh.onBeforeRender = () => {
-          this.materials.setClippingPlanes(this.getClippingPlanes())
+        if (canReuse && this.textContent && renderer.updateMesh) {
+          reused = renderer.updateMesh({
+            mesh: this.textContent,
+            inlines: this.inlines,
+            font,
+          })
         }
 
-        this.textContent = mesh
-        this.activeTextType = textType
-        this.add(mesh)
+        if (!reused) {
+          this.disposeTextMesh()
+
+          const mesh = renderer.buildMesh({
+            inlines: this.inlines,
+            font,
+            material: this.materials.getTextMaterial(),
+          })
+
+          mesh.onBeforeRender = () => {
+            this.materials.setClippingPlanes(this.getClippingPlanes())
+          }
+
+          this.textContent = mesh
+          this.activeTextType = textType
+          this.add(mesh)
+        }
+
+        this.recordUploadedGlyphSnapshot(this.inlines, font)
       }
 
       if (this.textContent) {
@@ -88,11 +110,15 @@ export class Text extends UINode {
       && font
       && renderer?.updateMesh
     ) {
-      renderer.updateMesh({
-        mesh: this.textContent,
-        inlines: [],
-        font,
-      })
+      if (this.uploadedInlinesRef !== null || this.uploadedGlyphCount !== 0) {
+        renderer.updateMesh({
+          mesh: this.textContent,
+          inlines: [],
+          font,
+        })
+        this.uploadedInlinesRef = null
+        this.uploadedGlyphCount = 0
+      }
     } else {
       this.disposeTextMesh()
     }
@@ -145,22 +171,25 @@ export class Text extends UINode {
     const scaleMult = fontSize / font.json.info.size
     const lineHeight = font.json.common.lineHeight * scaleMult
     const lineBase = font.json.common.base * scaleMult
-    const glyphInfos: InlineGlyph[] = chars.map((glyph) => {
+    const glyphInfos = new Array<InlineGlyph>(chars.length)
+
+    for (let i = 0; i < chars.length; i++) {
+      const glyph = chars[i]
       const dimensions = renderer.measureGlyph({ font, fontSize, glyph })
 
       let lineBreak = null
 
       if (whiteSpace !== Whitespace.NOWRAP) {
-        if (breakChars.includes(glyph) || glyph.match(/\s/g)) {
+        if (breakChars.includes(glyph) || WHITESPACE_CHAR_REGEX.test(glyph)) {
           lineBreak = LineBreakKind.POSSIBLE
         }
       }
 
-      if (glyph.match(/\n/g)) {
+      if (glyph === '\n') {
         lineBreak = newlineBreakability(whiteSpace)
       }
 
-      return {
+      glyphInfos[i] = {
         height: dimensions.height,
         width: dimensions.width,
         anchor: dimensions.anchor,
@@ -174,7 +203,7 @@ export class Text extends UINode {
         lineHeight,
         lineBase,
       }
-    })
+    }
 
     if (this.getFontKerning() !== FontKerning.NONE) {
       for (let i = 1; i < glyphInfos.length; i++) {
@@ -199,6 +228,74 @@ export class Text extends UINode {
     this.materials.dispose()
   }
 
+  private hasGlyphLayoutChanged(params: {
+    readonly inlines: readonly InlineGlyph[]
+    readonly font: FontAsset
+    readonly textType: string
+  }): boolean {
+    const { inlines, font, textType } = params
+
+    if (
+      this.textContent === null
+      || this.activeTextType !== textType
+      || this.uploadedInlinesRef !== inlines
+      || this.uploadedFontRef !== font
+      || this.uploadedGlyphCount !== inlines.length
+    ) {
+      return true
+    }
+
+    const snapshot = this.uploadedGlyphSnapshot
+
+    for (let i = 0; i < inlines.length; i++) {
+      const inline = inlines[i]
+      const base = i * SNAPSHOT_STRIDE
+
+      if (
+        snapshot[base] !== inline.offsetX
+        || snapshot[base + 1] !== inline.offsetY
+        || snapshot[base + 2] !== inline.width
+        || snapshot[base + 3] !== inline.height
+      ) {
+        return true
+      }
+    }
+
+    return false
+  }
+
+  private recordUploadedGlyphSnapshot(
+    inlines: InlineGlyph[],
+    font: FontAsset,
+  ): void {
+    const requiredLength = inlines.length * SNAPSHOT_STRIDE
+
+    if (this.uploadedGlyphSnapshot.length < requiredLength) {
+      const nextLength = Math.max(
+        requiredLength,
+        this.uploadedGlyphSnapshot.length * 2,
+      )
+
+      this.uploadedGlyphSnapshot = new Float64Array(nextLength)
+    }
+
+    const snapshot = this.uploadedGlyphSnapshot
+
+    for (let i = 0; i < inlines.length; i++) {
+      const inline = inlines[i]
+      const base = i * SNAPSHOT_STRIDE
+
+      snapshot[base] = inline.offsetX
+      snapshot[base + 1] = inline.offsetY
+      snapshot[base + 2] = inline.width
+      snapshot[base + 3] = inline.height
+    }
+
+    this.uploadedInlinesRef = inlines
+    this.uploadedFontRef = font
+    this.uploadedGlyphCount = inlines.length
+  }
+
   private disposeTextMesh(): void {
     if (!this.textContent) {
       return
@@ -208,5 +305,8 @@ export class Text extends UINode {
     this.textContent.geometry.dispose()
     this.textContent = null
     this.activeTextType = null
+    this.uploadedInlinesRef = null
+    this.uploadedFontRef = null
+    this.uploadedGlyphCount = 0
   }
 }

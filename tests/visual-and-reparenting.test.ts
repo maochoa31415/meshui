@@ -117,6 +117,7 @@ describe('Visual properties (side, backgroundGradient) and reparenting', () => {
 
     expect(movable.parentUI).toBe(panelA)
     expect(movable.getFontSize()).toBeCloseTo(0.05)
+    expect(label.inlines?.[0]?.fontSize).toBeCloseTo(0.05)
     expect(movable.frame.renderOrder).toBe(2)
     expect(label.textContent?.renderOrder).toBe(5)
 
@@ -126,6 +127,7 @@ describe('Visual properties (side, backgroundGradient) and reparenting', () => {
 
     expect(movable.parentUI).toBe(panelBInner)
     expect(movable.getFontSize()).toBeCloseTo(0.12)
+    expect(label.inlines?.[0]?.fontSize).toBeCloseTo(0.12)
     expect(movable.getSide()).toBe(DoubleSide)
     expect(movable.frame.renderOrder).toBe(4)
     expect(movable.materials.getBackgroundMaterial().polygonOffsetFactor).toBe(

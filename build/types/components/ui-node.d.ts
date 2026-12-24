@@ -4,6 +4,7 @@ import { StyleStore } from '../core/style-store';
 import { TransitionController } from '../core/transition-controller';
 import type { BackgroundGradient, ComponentStateDefinition, Disposable, FontAsset, FontSubscriber, ResolvedSpacing, SpacingValue, StyleInput, StyleProperties, UpdatableNode } from '../core/types';
 import { type UIContext } from '../core/ui-context';
+import type { BoxPosition } from '../layout/types';
 import { ClippingController, type ClippingHostNode } from '../rendering/clipping-controller';
 export interface UINodeOptions extends StyleInput {
     readonly context?: UIContext;
@@ -26,8 +27,16 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     childrenBoxes: UINode[];
     childrenTexts: UINode[];
     childrenInlines: UINode[];
+    childrenPos?: ReadonlyMap<number, BoxPosition>;
     protected resolvedFontAsset: FontAsset | null;
     protected resolvedFontTexture: Texture | null;
+    protected measuredWidth: number;
+    protected measuredHeight: number;
+    protected layoutWidth: number;
+    protected layoutHeight: number;
+    protected hasLayoutSize: boolean;
+    private readonly resolvedPaddingCache;
+    private readonly resolvedMarginCache;
     private readonly onHierarchyChanged;
     constructor(options?: UINodeOptions);
     get currentState(): string | undefined;
@@ -37,10 +46,19 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     get gap(): number;
     get width(): number | undefined;
     get height(): number | undefined;
+    get minWidth(): number | undefined;
+    get maxWidth(): number | undefined;
+    get minHeight(): number | undefined;
+    get maxHeight(): number | undefined;
     get content(): string | undefined;
     set content(value: string | undefined);
     getWidth(): number;
     getHeight(): number;
+    getMeasuredWidth(): number;
+    getMeasuredHeight(): number;
+    applyStretchedLayoutSize(width: number | undefined, height: number | undefined): void;
+    isLayoutBoundary(): boolean;
+    getLayoutBoundaryRoot(): UINode;
     getPadding(): SpacingValue;
     getResolvedPadding(): ResolvedSpacing;
     getResolvedMargin(): ResolvedSpacing;
@@ -56,7 +74,12 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     getTextType(): string;
     getJustifyContent(): StyleProperties['justifyContent'];
     getAlignItems(): StyleProperties['alignItems'];
+    getAlignSelf(): StyleProperties['alignSelf'];
     getContentDirection(): StyleProperties['contentDirection'];
+    getFlexWrap(): StyleProperties['flexWrap'];
+    getFlexGrow(): number;
+    getFlexShrink(): number;
+    getVerticalAlign(): StyleProperties['verticalAlign'];
     getBestFit(): StyleProperties['bestFit'];
     getOffset(): number;
     getSide(): Side;
@@ -78,6 +101,8 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     update(updateParsing?: boolean, updateLayout?: boolean, updateInner?: boolean): void;
     add(...objects: Object3D[]): this;
     remove(...objects: Object3D[]): this;
+    measureLayout(): void;
+    protected applyPositionFromParent(): void;
     abstract parseParams(): void;
     abstract updateLayout(): void;
     abstract updateInner(): void;
@@ -85,5 +110,6 @@ export declare abstract class UINode extends Object3D implements UpdatableNode, 
     dispose(): void;
     clear(): this;
     private rebuildParentUI;
+    protected onChildrenListsRebuilt(): void;
     private rebuildChildrenLists;
 }

@@ -2,6 +2,7 @@ import type { NodeKindFlags, StyleInput, StyleProperties } from './types';
 export interface StyleApplyResult {
     readonly dirtyFlags: number;
     readonly propagateLayoutToRoot: boolean;
+    readonly affectsOuterBox: boolean;
     readonly fontFamilyChanged: boolean;
     readonly fontTextureChanged: boolean;
     readonly hasChanges: boolean;

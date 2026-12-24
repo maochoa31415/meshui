@@ -7,6 +7,7 @@ export interface PropertyDescriptor<K extends keyof StyleProperties> {
     readonly parseOnBlockBestFit?: boolean;
     readonly parseOnInlineBlock?: boolean;
     readonly propagateLayoutToRoot?: boolean;
+    readonly affectsOuterBox?: boolean;
 }
 export type PropertyRegistryMap = {
     [K in keyof StyleProperties]: PropertyDescriptor<K>;

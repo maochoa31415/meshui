@@ -1,24 +1,37 @@
-import type { SpacingValue } from '../core/types';
-import type { AlignItemsValue, ContentDirectionValue, JustifyContentValue, LineBreakKindValue, TextAlignValue, WhitespaceValue } from './constants';
+import type { ResolvedSpacing, SpacingValue } from '../core/types';
+import type { AlignItemsValue, AlignSelfValue, ContentDirectionValue, FlexWrapValue, JustifyContentValue, LineBreakKindValue, TextAlignValue, VerticalAlignValue, WhitespaceValue } from './constants';
 export interface LayoutBoxInput {
     readonly id: number;
     readonly width: number;
     readonly height: number;
-    readonly margin: SpacingValue;
+    readonly margin: SpacingValue | ResolvedSpacing;
+    readonly hasExplicitWidth?: boolean;
+    readonly hasExplicitHeight?: boolean;
+    readonly minWidth?: number;
+    readonly maxWidth?: number;
+    readonly minHeight?: number;
+    readonly maxHeight?: number;
+    readonly flexGrow?: number;
+    readonly flexShrink?: number;
+    readonly alignSelf?: AlignSelfValue;
 }
 export interface BoxPosition {
     x: number;
     y: number;
+    width?: number;
+    height?: number;
 }
 export interface BlockLayoutParams {
     readonly containerWidth: number;
     readonly containerHeight: number;
-    readonly padding: SpacingValue;
+    readonly padding: SpacingValue | ResolvedSpacing;
     readonly gap?: number;
     readonly contentDirection: ContentDirectionValue;
     readonly justifyContent: JustifyContentValue;
     readonly alignItems: AlignItemsValue;
+    readonly flexWrap?: FlexWrapValue;
     readonly children: readonly LayoutBoxInput[];
+    readonly out?: Map<number, BoxPosition>;
 }
 export interface InlineGlyph {
     width: number;
@@ -34,6 +47,7 @@ export interface InlineGlyph {
     fontSize?: number;
     lineHeight?: number;
     lineBase?: number;
+    verticalAlign?: VerticalAlignValue;
 }
 export type InlineLine = InlineGlyph[] & {
     lineHeight: number;

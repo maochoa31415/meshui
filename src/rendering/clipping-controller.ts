@@ -15,6 +15,7 @@ const NORMAL_BOTTOM = new Vector3(0, 1, 0)
 const NORMAL_TOP = new Vector3(0, -1, 0)
 const NORMAL_LEFT = new Vector3(1, 0, 0)
 const NORMAL_RIGHT = new Vector3(-1, 0, 0)
+const EMPTY_PLANES: readonly Plane[] = Object.freeze([])
 
 export class ClippingController {
   private readonly planePool: readonly [Plane, Plane, Plane, Plane] = [
@@ -29,7 +30,7 @@ export class ClippingController {
     const parent = host.parentUI
 
     if (!parent || !parent.getHiddenOverflow()) {
-      return []
+      return EMPTY_PLANES
     }
 
     const pad = parent.getResolvedPadding()

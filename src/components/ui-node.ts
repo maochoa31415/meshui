@@ -1,5 +1,10 @@
 import { Object3D, type Plane, type Side, type Texture } from 'three'
-import { BestFit, DirtyFlag } from '../core/constants'
+import {
+  BestFit,
+  DEFAULT_MARGIN,
+  DEFAULT_PADDING,
+  DirtyFlag,
+} from '../core/constants'
 import { StateController } from '../core/state-controller'
 import { StyleStore } from '../core/style-store'
 import { TransitionController } from '../core/transition-controller'
@@ -17,7 +22,11 @@ import type {
   UpdatableNode,
 } from '../core/types'
 import { getDefaultUIContext, type UIContext } from '../core/ui-context'
-import { resolveSpacing } from '../layout/spacing'
+import {
+  writeResolvedSpacing,
+  type MutableResolvedSpacing,
+} from '../layout/spacing'
+import type { BoxPosition } from '../layout/types'
 import {
   ClippingController,
   type ClippingHostNode,
@@ -50,9 +59,29 @@ export abstract class UINode
   childrenBoxes: UINode[] = []
   childrenTexts: UINode[] = []
   childrenInlines: UINode[] = []
+  childrenPos?: ReadonlyMap<number, BoxPosition>
 
   protected resolvedFontAsset: FontAsset | null = null
   protected resolvedFontTexture: Texture | null = null
+  protected measuredWidth = 0
+  protected measuredHeight = 0
+  protected layoutWidth = 0
+  protected layoutHeight = 0
+  protected hasLayoutSize = false
+
+  private readonly resolvedPaddingCache: MutableResolvedSpacing = {
+    top: DEFAULT_PADDING,
+    right: DEFAULT_PADDING,
+    bottom: DEFAULT_PADDING,
+    left: DEFAULT_PADDING,
+  }
+
+  private readonly resolvedMarginCache: MutableResolvedSpacing = {
+    top: DEFAULT_MARGIN,
+    right: DEFAULT_MARGIN,
+    bottom: DEFAULT_MARGIN,
+    left: DEFAULT_MARGIN,
+  }
 
   private readonly onHierarchyChanged = (): void => {
     this.rebuildParentUI()
@@ -99,6 +128,22 @@ export abstract class UINode
     return this.styles.getLocal('height')
   }
 
+  get minWidth(): number | undefined {
+    return this.styles.getLocal('minWidth')
+  }
+
+  get maxWidth(): number | undefined {
+    return this.styles.getLocal('maxWidth')
+  }
+
+  get minHeight(): number | undefined {
+    return this.styles.getLocal('minHeight')
+  }
+
+  get maxHeight(): number | undefined {
+    return this.styles.getLocal('maxHeight')
+  }
+
   get content(): string | undefined {
     return this.styles.getLocal('content')
   }
@@ -115,16 +160,70 @@ export abstract class UINode
     return this.styles.getLocal('height') ?? 0
   }
 
+  getMeasuredWidth(): number {
+    if (this.hasLayoutSize) {
+      return this.measuredWidth
+    }
+
+    return this.getWidth()
+  }
+
+  getMeasuredHeight(): number {
+    if (this.hasLayoutSize) {
+      return this.measuredHeight
+    }
+
+    return this.getHeight()
+  }
+
+  applyStretchedLayoutSize(
+    width: number | undefined,
+    height: number | undefined,
+  ): void {
+    if (width !== undefined) {
+      this.layoutWidth = width
+      this.hasLayoutSize = true
+    }
+
+    if (height !== undefined) {
+      this.layoutHeight = height
+      this.hasLayoutSize = true
+    }
+  }
+
+  isLayoutBoundary(): boolean {
+    if (!this.isBlock && !this.isInlineBlock) {
+      return false
+    }
+
+    if (this.getFlexGrow() > 0 || this.getFlexShrink() > 0) {
+      return false
+    }
+
+    return (
+      this.styles.getLocal('width') !== undefined
+      && this.styles.getLocal('height') !== undefined
+    )
+  }
+
+  getLayoutBoundaryRoot(): UINode {
+    if (!this.parentUI || this.isLayoutBoundary()) {
+      return this
+    }
+
+    return this.parentUI.getLayoutBoundaryRoot()
+  }
+
   getPadding(): SpacingValue {
     return this.styles.get('padding')
   }
 
   getResolvedPadding(): ResolvedSpacing {
-    return resolveSpacing(this.styles.get('padding'))
+    return this.resolvedPaddingCache
   }
 
   getResolvedMargin(): ResolvedSpacing {
-    return resolveSpacing(this.styles.get('margin'))
+    return this.resolvedMarginCache
   }
 
   getGap(): number {
@@ -175,8 +274,28 @@ export abstract class UINode
     return this.styles.get('alignItems')
   }
 
+  getAlignSelf(): StyleProperties['alignSelf'] {
+    return this.styles.get('alignSelf')
+  }
+
   getContentDirection(): StyleProperties['contentDirection'] {
     return this.styles.get('contentDirection')
+  }
+
+  getFlexWrap(): StyleProperties['flexWrap'] {
+    return this.styles.get('flexWrap')
+  }
+
+  getFlexGrow(): number {
+    return this.styles.get('flexGrow')
+  }
+
+  getFlexShrink(): number {
+    return this.styles.get('flexShrink')
+  }
+
+  getVerticalAlign(): StyleProperties['verticalAlign'] {
+    return this.styles.get('verticalAlign')
   }
 
   getBestFit(): StyleProperties['bestFit'] {
@@ -247,7 +366,7 @@ export abstract class UINode
     this.resolvedFontAsset = asset
     this.styles.setLocal('fontFamily', asset)
     this.requestUpdate(DirtyFlag.All)
-    this.getHighestParent().requestUpdate(DirtyFlag.Layout)
+    this.getLayoutBoundaryRoot().requestUpdate(DirtyFlag.Layout)
   }
 
   onFontTextureLoaded(texture: Texture): void {
@@ -272,6 +391,20 @@ export abstract class UINode
       return
     }
 
+    if (options.padding !== undefined) {
+      writeResolvedSpacing(
+        this.styles.get('padding'),
+        this.resolvedPaddingCache,
+      )
+    }
+
+    if (options.margin !== undefined) {
+      writeResolvedSpacing(
+        this.styles.get('margin'),
+        this.resolvedMarginCache,
+      )
+    }
+
     if (result.fontFamilyChanged && options.fontFamily) {
       this.context.fonts.setFontFamily(this, options.fontFamily)
     }
@@ -288,8 +421,12 @@ export abstract class UINode
       this.requestUpdate(result.dirtyFlags)
     }
 
-    if (result.propagateLayoutToRoot) {
-      this.getHighestParent().requestUpdate(DirtyFlag.Layout)
+    if (result.affectsOuterBox) {
+      const target = this.parentUI ?? this
+
+      target.getLayoutBoundaryRoot().requestUpdate(DirtyFlag.Layout)
+    } else if (result.propagateLayoutToRoot) {
+      this.getLayoutBoundaryRoot().requestUpdate(DirtyFlag.Layout)
     }
   }
 
@@ -378,20 +515,69 @@ export abstract class UINode
 
   override add(...objects: Object3D[]): this {
     const result = super.add(...objects)
+    const addedUINodes: UINode[] = []
+
+    for (const obj of objects) {
+      if (obj instanceof UINode) {
+        addedUINodes.push(obj)
+      }
+    }
+
+    if (addedUINodes.length === 0) {
+      return result
+    }
 
     this.rebuildChildrenLists()
-    this.requestUpdate(DirtyFlag.Layout)
+
+    for (const child of addedUINodes) {
+      child.requestUpdate(DirtyFlag.All)
+    }
+
+    if (this.getBestFit() !== BestFit.NONE) {
+      this.requestUpdate(DirtyFlag.Parse | DirtyFlag.Layout)
+    }
+
+    this.getLayoutBoundaryRoot().requestUpdate(DirtyFlag.Layout)
 
     return result
   }
 
   override remove(...objects: Object3D[]): this {
+    let hasRemovedUINode = false
+
+    for (const obj of objects) {
+      if (obj instanceof UINode) {
+        hasRemovedUINode = true
+        break
+      }
+    }
+
     const result = super.remove(...objects)
 
+    if (!hasRemovedUINode) {
+      return result
+    }
+
     this.rebuildChildrenLists()
-    this.requestUpdate(DirtyFlag.Layout)
+
+    if (this.getBestFit() !== BestFit.NONE) {
+      this.requestUpdate(DirtyFlag.Parse | DirtyFlag.Layout)
+    }
+
+    this.getLayoutBoundaryRoot().requestUpdate(DirtyFlag.Layout)
 
     return result
+  }
+
+  measureLayout(): void {}
+
+  protected applyPositionFromParent(): void {
+    const targetPos = this.parentUI?.childrenPos?.get(this.id)
+
+    if (targetPos) {
+      this.position.x = targetPos.x
+      this.position.y = targetPos.y
+    }
   }
 
   abstract parseParams(): void
@@ -441,7 +627,13 @@ export abstract class UINode
       this.parentUI = null
       this.styles.setParent(null)
     }
+
+    this.hasLayoutSize = false
+    this.layoutWidth = this.measuredWidth
+    this.layoutHeight = this.measuredHeight
   }
+
+  protected onChildrenListsRebuilt(): void {}
 
   private rebuildChildrenLists(): void {
     this.childrenUIs = []
@@ -468,5 +660,7 @@ export abstract class UINode
         this.childrenInlines.push(child)
       }
     }
+
+    this.onChildrenListsRebuilt()
   }
 }

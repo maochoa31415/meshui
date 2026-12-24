@@ -7,7 +7,7 @@ Complete reference for **`three-vr-ui`** (`v0.1.0`) and **`three-vr-ui/keyboard`
 ## Top-Level Functions & Facades
 
 | Export | Signature | Description |
-|---|---|---|
+| --- | --- | --- |
 | `update` | `(deltaSeconds?: number) => void` | Steps active transitions and flushes pending updates on the default `UIContext` |
 | `createUIContext` | `() => UIContext` | Creates an isolated `UIContext` with its own scheduler, font registry, and text renderer registry |
 | `getDefaultUIContext` | `() => UIContext` | Returns the shared default `UIContext` |
@@ -40,7 +40,7 @@ All components extend **`UINode`** (which extends `THREE.Object3D` and implement
 ### `UINode`
 
 | Member | Description |
-|---|---|
+| --- | --- |
 | `isUI`, `isBlock`, `isInlineBlock`, `isText`, `isBoxComponent`, `isInline` | Runtime node classification flags |
 | `context` | Owning `UIContext` |
 | `styles` | Local `StyleStore` with parent inheritance cascade |
@@ -55,6 +55,8 @@ All components extend **`UINode`** (which extends `THREE.Object3D` and implement
 | `onAfterUpdate()` | Optional lifecycle hook called after an update pass |
 | `dispose()` | Unregisters from scheduler/fonts, cancels transitions, disposes owned resources (preserving shared `Frame` geometry) |
 | `getResolvedPadding()` / `getResolvedMargin()` / `getGap()` / `getSide()` / `getBackgroundGradient()` | Resolved style getters |
+| `minWidth` / `maxWidth` / `minHeight` / `maxHeight` | Local border-box size constraint getters (`number \| undefined`) |
+| `getFlexGrow()` / `getFlexShrink()` / `getAlignSelf()` / `getFlexWrap()` / `getVerticalAlign()` | Advanced Flexbox and `InlineBlock` alignment getters |
 
 ### `Block`
 
@@ -88,13 +90,14 @@ new InteractionManager(options?: InteractionManagerOptions)
 ```
 
 | Option | Type | Description |
-|---|---|---|
+| --- | --- | --- |
 | `camera` | `Camera` | Required for desktop `update()` raycasting |
 | `domElement` | `HTMLElement` | Attaches pointer listeners (`pointermove`, `pointerdown`, `pointerup`, `pointerleave`) |
 | `stateNames` | `{ idle?, hovered?, selected? }` | Overrides default state names |
 | `occluders` | `readonly Object3D[]` | 3D objects that block UI behind them |
 
 Methods:
+
 - `add(node, callbacks?) => this` (`onHover`, `onLeave`, `onSelectStart`, `onSelectEnd`, `onClick`)
 - `remove(node) => this` / `clear() => void`
 - `addOccluder(object) => this` / `removeOccluder(object) => this`
@@ -118,7 +121,7 @@ new GazeReticle(options?: GazeReticleOptions)
 ### `GazePointerOptions`
 
 | Option | Type | Description |
-|---|---|---|
+| --- | --- | --- |
 | `camera` | `Camera` | Camera used to compute the center-screen gaze ray and billboard the reticle |
 | `interaction` | `InteractionManager` | Target manager driven via `updateFromRay(ray, isSelecting)` |
 | `domElement` | `HTMLElement` | Optional element for `pointerdown`/`pointerup`/`pointercancel`/`pointerleave` (Cardboard/touch) |
@@ -130,7 +133,7 @@ new GazeReticle(options?: GazeReticleOptions)
 ### `GazeReticleOptions`
 
 | Option | Type | Default | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `color` | `ColorRepresentation` | `0xffffff` | Base dot color when idle |
 | `hoverColor` | `ColorRepresentation` | `0x38bdf8` | Dot color when hovering a target |
 | `progressColor` | `ColorRepresentation` | `hoverColor` | Dwell progress ring color |
@@ -168,11 +171,15 @@ new GazeReticle(options?: GazeReticleOptions)
 ## Master Style Properties (`PROPERTY_REGISTRY`)
 
 | Property | Type | Default | Inheritable | DirtyFlag |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | `width` | `number \| undefined` | `undefined` | No | `Layout` |
 | `height` | `number \| undefined` | `undefined` | No | `Layout` |
+| `minWidth` | `number \| undefined` | `undefined` | No | `Layout` |
+| `maxWidth` | `number \| undefined` | `undefined` | No | `Layout` |
+| `minHeight` | `number \| undefined` | `undefined` | No | `Layout` |
+| `maxHeight` | `number \| undefined` | `undefined` | No | `Layout` |
 | `padding` | `SpacingValue` | `0` | No | `Layout` |
-| `margin` | `SpacingValue` | `0` | No | `Layout` |
+| `margin` | `SpacingValue` | `0` | No | `Layout` (+ `Parse` on `InlineBlock`) |
 | `gap` | `number` | `0` | No | `Layout` |
 | `content` | `string \| undefined` | `undefined` | No | `Layout` (+ `Parse` on `Text`) |
 | `fontFamily` | `string \| FontJson \| FontAsset \| null` | `null` | Yes | `None` (async load) |
@@ -190,7 +197,12 @@ new GazeReticle(options?: GazeReticleOptions)
 | `textType` | `string` | `'MSDF'` | Yes | `Layout` |
 | `justifyContent` | `JustifyContentValue` | `'start'` | No | `Layout` |
 | `alignItems` | `AlignItemsValue` | `'center'` | No | `Layout` |
+| `alignSelf` | `AlignSelfValue` | `'auto'` | No | `Layout` |
 | `contentDirection` | `ContentDirectionValue` | `'column'` | No | `Layout` |
+| `flexWrap` | `FlexWrapValue` | `'nowrap'` | No | `Layout` |
+| `flexGrow` | `number` | `0` | No | `Layout` |
+| `flexShrink` | `number` | `0` | No | `Layout` |
+| `verticalAlign` | `VerticalAlignValue` | `'top'` | No | `Layout` (+ `Parse` on `InlineBlock`) |
 | `backgroundColor` | `Color` | `0x000000` | No | `Visual` |
 | `backgroundOpacity` | `number` | `0.8` | No | `Visual` |
 | `backgroundTexture` | `Texture \| null` | `null` | No | `Visual` |
@@ -209,10 +221,10 @@ new GazeReticle(options?: GazeReticleOptions)
 
 ## Exported Constants & Namespaces
 
-- **Layout:** `ContentDirection`, `JustifyContent`, `AlignItems`, `TextAlign`, `Whitespace`
+- **Layout:** `ContentDirection`, `JustifyContent`, `AlignItems`, `AlignSelf`, `FlexWrap`, `VerticalAlign`, `TextAlign`, `Whitespace`
 - **Styling & Core:** `BackgroundSize`, `BestFit`, `DirtyFlag`, `Easings`, `FontKerning`, `TextType`, `PROPERTY_REGISTRY`
 - **Namespaces:** `ThreeVRUI` (default export) and `ThreeMeshUI` (compatibility alias)
 
 ## Key Exported Types
 
-`BackgroundGradient`, `BackgroundSizeValue`, `BestFitValue`, `BlockOptions`, `BorderRadiusTuple`, `BorderRadiusValue`, `BuildTextMeshParams`, `ComponentStateDefinition`, `ContentDirectionValue`, `Disposable`, `EasingFunction`, `FontAsset`, `FontJson`, `FontRegistryOptions`, `GazePointerOptions`, `GazeReticleOptions`, `GazeXRSessionLike`, `InlineBlockOptions`, `InteractionEvent`, `InteractionHit`, `InteractionManagerOptions`, `InteractionStateNames`, `InteractiveTargetCallbacks`, `JustifyContentValue`, `KeyboardKeyBlock`, `KeyboardOptions`, `KeyboardPanelBlock`, `KeymapDefinition`, `LoadFontParams`, `ResolvedSpacing`, `SpacingTuple2`, `SpacingTuple4`, `SpacingValue`, `StyleInput`, `StyleProperties`, `TextAlignValue`, `TextOptions`, `TextRenderer`, `TransitionConfig`, `UINodeOptions`, `UpdateTextMeshParams`, `WhitespaceValue`.
+`AlignItemsValue`, `AlignSelfValue`, `BackgroundGradient`, `BackgroundSizeValue`, `BestFitValue`, `BlockOptions`, `BorderRadiusTuple`, `BorderRadiusValue`, `BuildTextMeshParams`, `ComponentStateDefinition`, `ContentDirectionValue`, `Disposable`, `EasingFunction`, `FlexWrapValue`, `FontAsset`, `FontJson`, `FontRegistryOptions`, `GazePointerOptions`, `GazeReticleOptions`, `GazeXRSessionLike`, `InlineBlockOptions`, `InteractionEvent`, `InteractionHit`, `InteractionManagerOptions`, `InteractionStateNames`, `InteractiveTargetCallbacks`, `JustifyContentValue`, `KeyboardKeyBlock`, `KeyboardOptions`, `KeyboardPanelBlock`, `KeymapDefinition`, `LoadFontParams`, `ResolvedSpacing`, `SpacingTuple2`, `SpacingTuple4`, `SpacingValue`, `StyleInput`, `StyleProperties`, `TextAlignValue`, `TextOptions`, `TextRenderer`, `TransitionConfig`, `UINodeOptions`, `UpdateTextMeshParams`, `VerticalAlignValue`, `WhitespaceValue`.

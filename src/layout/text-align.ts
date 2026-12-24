@@ -58,14 +58,14 @@ export function applyTextAlign(params: ApplyTextAlignParams): void {
 
   for (let i = 0; i < lines.length; i++) {
     if (skipLastLine && i === lines.length - 1) {
-      return
+      continue
     }
 
     const line = lines[i]
     const remainingSpace = innerWidth - line.width
 
     if (remainingSpace <= 0) {
-      return
+      continue
     }
 
     let validSpaces = 0
@@ -81,26 +81,29 @@ export function applyTextAlign(params: ApplyTextAlignParams): void {
     }
 
     const additionalSpace = remainingSpace / validSpaces
-    const inverter = isRightJustify ? -1 : 1
-
-    if (isRightJustify) {
-      line.reverse()
-    }
 
     let incrementalOffsetX = 0
 
-    for (let j = 1; j < line.length; j++) {
-      const char = line[j]
-
-      char.offsetX += incrementalOffsetX * inverter
-
-      if (char.glyph === ' ') {
-        incrementalOffsetX += additionalSpace
-      }
-    }
-
     if (isRightJustify) {
-      line.reverse()
+      for (let j = line.length - 2; j >= 0; j--) {
+        const char = line[j]
+
+        char.offsetX -= incrementalOffsetX
+
+        if (char.glyph === ' ') {
+          incrementalOffsetX += additionalSpace
+        }
+      }
+    } else {
+      for (let j = 1; j < line.length; j++) {
+        const char = line[j]
+
+        char.offsetX += incrementalOffsetX
+
+        if (char.glyph === ' ') {
+          incrementalOffsetX += additionalSpace
+        }
+      }
     }
   }
 }

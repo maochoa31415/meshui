@@ -25,7 +25,7 @@ export function renderExamplePageHtml(
   templateHtml: string,
   exampleId: string,
 ): string {
-  const scriptTag = `<script type="module" src="/examples/${exampleId}.js"></script>`
+  const scriptTag = `<script type="module" src="/examples/${exampleId}.ts"></script>`
 
   return templateHtml
     .replace('<!-- EXAMPLE_TITLE -->', exampleId)

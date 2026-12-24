@@ -12,6 +12,7 @@ import type {
 export interface StyleApplyResult {
   readonly dirtyFlags: number
   readonly propagateLayoutToRoot: boolean
+  readonly affectsOuterBox: boolean
   readonly fontFamilyChanged: boolean
   readonly fontTextureChanged: boolean
   readonly hasChanges: boolean
@@ -20,6 +21,31 @@ export interface StyleApplyResult {
 export interface StyleApplyParams {
   readonly input: StyleInput
   readonly nodeKind: NodeKindFlags
+}
+
+function areStyleValuesEqual(
+  currentValue: unknown,
+  nextValue: unknown,
+): boolean {
+  if (Object.is(currentValue, nextValue)) {
+    return true
+  }
+
+  if (!Array.isArray(currentValue) || !Array.isArray(nextValue)) {
+    return false
+  }
+
+  if (currentValue.length !== nextValue.length) {
+    return false
+  }
+
+  for (let i = 0; i < currentValue.length; i++) {
+    if (!Object.is(currentValue[i], nextValue[i])) {
+      return false
+    }
+  }
+
+  return true
 }
 
 export class StyleStore {
@@ -65,6 +91,7 @@ export class StyleStore {
       return {
         dirtyFlags: DirtyFlag.None,
         propagateLayoutToRoot: false,
+        affectsOuterBox: false,
         fontFamilyChanged: false,
         fontTextureChanged: false,
         hasChanges: false,
@@ -73,6 +100,7 @@ export class StyleStore {
 
     let dirtyFlags: number = DirtyFlag.None
     let propagateLayoutToRoot = false
+    let affectsOuterBox = false
     let fontFamilyChanged = false
     let fontTextureChanged = false
     let hasChanges = false
@@ -97,7 +125,7 @@ export class StyleStore {
       const nextValue = input[key]
       const currentValue = this.values.get(key)
 
-      if (currentValue === nextValue) {
+      if (areStyleValuesEqual(currentValue, nextValue)) {
         continue
       }
 
@@ -111,7 +139,14 @@ export class StyleStore {
         propagateLayoutToRoot = true
       }
 
-      if (descriptor.parseOnText && nodeKind.isText) {
+      if (descriptor.affectsOuterBox) {
+        affectsOuterBox = true
+      }
+
+      if (
+        descriptor.parseOnText
+        && (nodeKind.isText || descriptor.inheritable)
+      ) {
         dirtyFlags |= DirtyFlag.Parse
       }
 
@@ -133,6 +168,7 @@ export class StyleStore {
     return {
       dirtyFlags,
       propagateLayoutToRoot,
+      affectsOuterBox,
       fontFamilyChanged,
       fontTextureChanged,
       hasChanges,
