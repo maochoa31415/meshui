@@ -1,6 +1,6 @@
 {
   "name": "three-vr-ui",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "a library on top of three.js to help in creating 3D user interfaces",
   "type": "module",
   "engines": {
@@ -61,7 +61,7 @@
   "bugs": {
     "url": "https://github.com/maochoa31415/three-vr-ui/issues"
   },
-  "homepage": "https://github.com/maochoa31415/three-vr-ui#readme",
+  "homepage": "https://maochoa31415.github.io/three-vr-ui-docs/",
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "@stylistic/eslint-plugin": "^5.7.0",

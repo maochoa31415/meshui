@@ -2,6 +2,8 @@
 
 Minimalist TypeScript library for building 3D and WebXR user interfaces on top of [three.js](https://threejs.org). Every UI component extends `THREE.Object3D`, so panels, buttons, text, and keyboards integrate directly into any Three.js scene.
 
+**[Documentation Website](https://maochoa31415.github.io/three-vr-ui-docs/)** · **[Interactive 3D Examples](https://maochoa31415.github.io/three-vr-ui-docs/examples)** · **[API Reference](https://maochoa31415.github.io/three-vr-ui-docs/docs/api-reference)** (available in English, Español, Português & 简体中文)
+
 > **three-vr-ui** is an actively maintained TypeScript + Vite fork of [felixmariotto/three-mesh-ui](https://github.com/felixmariotto/three-mesh-ui), modernized for `three >= 0.160.0` (including `r152+` sRGB color management), zero-GC rendering, coplanar depth layering, and built-in Desktop/WebXR interaction.
 
 ---
@@ -94,16 +96,18 @@ renderer.setAnimationLoop(() => {
 
 ## Documentation
 
+Full multilingual documentation with live interactive 3D demos is available at **[maochoa31415.github.io/three-vr-ui-docs](https://maochoa31415.github.io/three-vr-ui-docs/)** (and the [Interactive Examples Gallery](https://maochoa31415.github.io/three-vr-ui-docs/examples)).
+
 | Guide | Description |
 | --- | --- |
-| [Documentation Index](./docs/index.md) | Overview and reading paths for `three-vr-ui` |
-| [Getting Started](./docs/getting-started.md) | Installation, first 3D panel, MSDF fonts, and render loop |
-| [Layout & Styling](./docs/layout-and-styling.md) | 3D Flexbox, 2D Grid (`display: 'grid'`), `gap`/`rowGap`/`columnGap`, spacing tuples, inline flow, clipping, gradients, `side`, coplanar layering, and sRGB color |
-| [Interactivity & States](./docs/interactivity-and-states.md) | Component states, `Easings` transitions, `InteractionManager` (Desktop/WebXR), and `Keyboard` |
-| [Analog VR Demos](./docs/analog-vr-demos.md) | Reusable Cardboard / mobile stereo rig (barrel distortion, gyroscope, dwell/tap gaze, calibration) and `analog_vr_showcase` |
-| [Architecture & Extensibility](./docs/architecture-and-extensibility.md) | `UIContext`, `DirtyFlag` scheduler, GPU/GC design, custom `TextRenderer`, and custom `KeymapRegistry` |
-| [API Reference](./docs/api-reference.md) | Complete reference of exports, classes, methods, style properties, defaults, and types |
-| [Migrating from `three-mesh-ui`](./docs/migrating-from-three-mesh-ui.md) | Upgrading from `three-mesh-ui` `6.x` to `three-vr-ui` `0.1.0` |
+| [Getting Started](https://maochoa31415.github.io/three-vr-ui-docs/docs/getting-started) | Installation, first 3D panel, MSDF fonts, and render loop |
+| [Layout & Styling](https://maochoa31415.github.io/three-vr-ui-docs/docs/layout-and-styling) | 3D Flexbox, 2D Grid (`display: 'grid'`), `gap`/`rowGap`/`columnGap`, spacing tuples, inline flow, clipping, gradients, `side`, coplanar layering, and sRGB color |
+| [Interactivity & States](https://maochoa31415.github.io/three-vr-ui-docs/docs/interactivity-and-states) | Component states, `Easings` transitions, `InteractionManager` (Desktop/WebXR), and `Keyboard` |
+| [Analog VR Demos](https://maochoa31415.github.io/three-vr-ui-docs/docs/analog-vr-demos) | Reusable Cardboard / mobile stereo rig (barrel distortion, gyroscope, dwell/tap gaze, calibration) |
+| [Architecture & Extensibility](https://maochoa31415.github.io/three-vr-ui-docs/docs/architecture-and-extensibility) | `UIContext`, `DirtyFlag` scheduler, GPU/GC design, custom `TextRenderer`, and custom `KeymapRegistry` |
+| [API Reference](https://maochoa31415.github.io/three-vr-ui-docs/docs/api-reference) | Complete reference of exports, classes, methods, style properties, defaults, and types |
+| [Migrating from `three-mesh-ui`](https://maochoa31415.github.io/three-vr-ui-docs/docs/migrating-from-three-mesh-ui) | Upgrading from `three-mesh-ui` `6.x` to `three-vr-ui` `0.3.0` |
+| [AI Agents & `llms.txt`](https://maochoa31415.github.io/three-vr-ui-docs/docs/ai-agents) | Using `llms.txt` and the official Agent Skill with coding assistants |
 
 ---
 
